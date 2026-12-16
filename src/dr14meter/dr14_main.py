@@ -30,7 +30,7 @@ from dr14meter.dynamic_range_meter import DynamicRangeMeter
 from dr14meter.dr14_global import get_exe_name, dr14_version
 from dr14meter.dr14_utils import  scan_dir_list, scan_files_list
 from dr14meter.out_messages import print_err, print_msg, print_out, set_quiet_msg, init_log
-from dr14meter.dr14_config import enable_db, db_is_enabled, database_exists
+from dr14meter.dr14_config import enable_db, db_is_enabled, database_exists, get_report_prefix
 from dr14meter.database.database import dr_database_singletone
 from dr14meter.database.database_utils import enable_database, query_helper, fix_problematic_database, database_exec_query
 from dr14meter import dr14_global
@@ -170,6 +170,12 @@ def main():
     # everything related to the database functionality
     if parse_database_related(options):
         return
+
+    try:
+        options.report_prefix = get_report_prefix()
+    except ValueError as exc:
+        print_msg(f'Error: {exc}')
+        return 1
 
     if options.skip:
         if options.append or options.out_dir is not None or options.turn_off_out:

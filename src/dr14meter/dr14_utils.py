@@ -20,6 +20,7 @@
 
 import multiprocessing
 import os
+import re
 import tempfile
 import fileinput
 import time
@@ -78,7 +79,7 @@ def scan_dir_list(subdirlist, options, out_dir):
     for cur_dir in subdirlist:
         print_msg("\n------------------------------------------------------------ ")
         if options.skip:
-            x = list(cur_dir.glob('dr14*.txt'))
+            x = find_report_files(cur_dir, options.report_prefix)
             if len(x) > 0:
                 print_msg(f'# Skipping "{cur_dir}", because {[a.name for a in x]} found.')
                 continue
@@ -105,6 +106,13 @@ def scan_dir_list(subdirlist, options, out_dir):
     clock = time.time() - a
 
     return success, clock, r
+
+
+def find_report_files(directory, prefix):
+    pattern = re.compile(re.escape(prefix) + r'DR-?[0-9]+\.txt')
+    # Keep recognizing legacy text reports after the configured prefix changes.
+    return [p for p in directory.glob('*.txt')
+            if p.is_file() and (p.name.startswith('dr14') or pattern.fullmatch(p.name))]
 
 
 def get_thread_cnt():
@@ -140,7 +148,7 @@ def write_results(dr, options, out_dir, cur_dir):
 
     tables_list = {
         'b': ["dr14_bbcode.txt", BBcodeTable()],
-        't': ["dr14-DR"+str(dr.dr14)+".txt",TextTable()],
+        't': [f"{options.report_prefix}DR{dr.dr14}.txt", TextTable()],
         'h': ["dr14.html", HtmlTable()],
         'w': ["dr14_mediawiki.txt", MediaWikiTable()]
     }

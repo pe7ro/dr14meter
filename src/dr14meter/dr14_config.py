@@ -62,6 +62,9 @@ def write_default_cfg(cfg_file):
     config.set('database', 'path', get_config_directory() + "/dr14.db")
     config.set('database', 'collection_dir', '/')
 
+    config.add_section('output')
+    config.set('output', 'report_prefix', 'dr14-')
+
     with open(cfg_file, 'w') as configfile:
         config.write(configfile)
 
@@ -106,6 +109,16 @@ def db_is_enabled():
 
 def get_collection_dir():
     return get_config_filed('database', 'collection_dir')
+
+
+def get_report_prefix():
+    config = ConfigParser.ConfigParser()
+    config.read(get_config_file())
+    # Older configs have no output section. Percent signs are literal filename text.
+    prefix = config.get('output', 'report_prefix', raw=True, fallback='dr14-')
+    if any(char in prefix for char in ('/', '\\', '\x00')):
+        raise ValueError('output.report_prefix must not contain path separators or NUL characters')
+    return prefix
 
 
 def get_config_filed(section, field):

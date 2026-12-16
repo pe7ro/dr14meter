@@ -41,7 +41,7 @@ def parse_args():
     parser.add_argument("--skip",
                         action="store_true",
                         dest="skip",
-                        help="Skip folders that already contain a dr14*.txt file; disabled if -a, -n, -o, or similar is set")
+                        help="Skip folders containing a configured text report or legacy dr14*.txt report; disabled if -a, -n, -o, or similar is set")
 
     parser.add_argument("-a", "--append",
                         action="store_true",

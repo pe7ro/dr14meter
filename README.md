@@ -30,6 +30,22 @@ dr14meter --help                  # all options
 
 A folder with a single audio file and a `.cue` sheet is measured per track, as the cue sheet describes.
 
+The text report filename prefix is saved in `~/.config/dr14meter/dr14.cfg`
+(or `$XDG_CONFIG_HOME/dr14meter/dr14.cfg` when `XDG_CONFIG_HOME` is an absolute path).
+After the first run, add this section to omit the default `dr14-` prefix:
+
+```ini
+[output]
+report_prefix =
+```
+
+If the section already exists, edit its `report_prefix` value instead. An empty value
+writes `DR15.txt` for a DR 15 album; `report_prefix = album-` writes `album-DR15.txt`.
+Omitting the setting keeps the default `dr14-DR15.txt`. Prefixes are literal text and
+must not contain `/`, `\` or NUL characters. Other output formats keep their filenames.
+`--skip` recognizes reports using the configured prefix as well as legacy `dr14*.txt`
+reports. Changing the prefix does not rename or delete existing reports.
+
 ### License ###
 
 GPL-3.0-or-later, see [LICENSE](https://github.com/pe7ro/dr14meter/blob/master/LICENSE).
