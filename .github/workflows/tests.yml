@@ -20,12 +20,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
+        # A fixed Ubuntu, not ubuntu-latest: setup-python builds only supported Python versions for
+        # a new image, so older versions would fail once ubuntu-latest moves to the next LTS.
+        os: [ubuntu-26.04]
         python: ['3.10', '3.11', '3.12', '3.13', '3.14', '3.15']
         include:
-          # setup-python has no Python 3.9 for Ubuntu 26.04
+          # Python 3.9 was past end-of-life before Ubuntu 26.04 came out
           - os: ubuntu-24.04
             python: '3.9'
+          # setup-python's macOS builds don't depend on the macOS version
           - os: macos-latest
             python: '3.14'
 
