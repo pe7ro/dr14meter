@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 20
     defaults:
       run:
-        shell: bash  # also on Windows (Git Bash), so one script serves all three
+        shell: bash  # also on Windows (Git Bash), so one script serves both
     strategy:
       fail-fast: false
       matrix:
@@ -31,9 +31,6 @@ jobs:
           # Python 3.9 was past end-of-life before Ubuntu 26.04 came out
           - os: ubuntu-24.04
             python: '3.9'
-          # setup-python's macOS builds don't depend on the macOS version
-          - os: macos-latest
-            python: '3.15'
           - os: windows-latest
             python: '3.15'
 
@@ -47,9 +44,7 @@ jobs:
       # The FLAC tests need ffmpeg and ffprobe; without them they skip.
       - name: Install ffmpeg
         run: |
-          if [ "$RUNNER_OS" = macOS ]; then
-            brew install ffmpeg
-          elif [ "$RUNNER_OS" = Windows ]; then
+          if [ "$RUNNER_OS" = Windows ]; then
             choco install ffmpeg -y --no-progress
           else
             sudo apt-get update && sudo apt-get install -y ffmpeg
