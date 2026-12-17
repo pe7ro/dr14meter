@@ -1,0 +1,55 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ['3.10', '3.11', '3.12', '3.13', '3.14', '3.15']
+        include:
+          # setup-python has no Python 3.9 for Ubuntu 26.04
+          - os: ubuntu-24.04
+            python: '3.9'
+          - os: macos-latest
+            python: '3.14'
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      # The FLAC tests need ffmpeg and ffprobe; without them they skip.
+      - name: Install ffmpeg
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            brew install ffmpeg
+          else
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+
+      # matplotlib and scipy: the plotting and --compress tests skip without them.
+      - name: Install dr14meter and the test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install . pytest matplotlib scipy
+
+      # -ra lists the skipped tests and why
+      - run: python -m pytest -ra

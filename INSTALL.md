@@ -45,6 +45,9 @@ venv/bin/python3 -m pytest
 Tests that decode FLAC need `ffmpeg` and `ffprobe` in PATH; the plotting tests need
 `matplotlib` (and `scipy` for `--compress`). Missing tools skip those tests.
 
+GitHub Actions runs them on every push and pull request, on Linux with Python 3.9 to 3.15
+and on macOS (`.github/workflows/tests.yml`).
+
 # Releasing on PyPI
 
 Needs a PyPI API token for the `dr14meter` project and the GitHub SSH key. PyPI never accepts
