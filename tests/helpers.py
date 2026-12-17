@@ -4,6 +4,7 @@
 import os
 import pathlib
 import shutil
+import struct
 import subprocess
 import sys
 import wave
@@ -40,13 +41,28 @@ def spiky_sine(amplitude, channels=2, seconds=SECONDS):
     return numpy.repeat(y[:, None], channels, axis=1)
 
 
-def write_wav(path, y):
-    data = numpy.round(y * 32767).astype('<i2')
-    with wave.open(str(path), 'wb') as w:
-        w.setnchannels(y.shape[1])
-        w.setsampwidth(2)
-        w.setframerate(RATE)
-        w.writeframes(data.tobytes())
+def write_wav(path, y, sample_width=2, extensible=False):
+    """A PCM WAV file. extensible=True writes the WAVE_FORMAT_EXTENSIBLE header that ffmpeg and
+    many DAWs use for more than two channels or more than 16 bits; the wave module can't."""
+    data = numpy.round(y * (2 ** (8 * sample_width - 1) - 1)).astype('<i4')
+    # the low bytes of each little-endian int32
+    raw = data.view(numpy.uint8).reshape(*data.shape, 4)[..., :sample_width].tobytes()
+    channels = y.shape[1]
+    if not extensible:
+        with wave.open(str(path), 'wb') as w:
+            w.setnchannels(channels)
+            w.setsampwidth(sample_width)
+            w.setframerate(RATE)
+            w.writeframes(raw)
+        return path
+
+    bits, align = 8 * sample_width, channels * sample_width
+    # extension: size, valid bits, channel mask (0: no speaker positions), PCM sub-format GUID
+    fmt = (struct.pack('<HHIIHHHHI', 0xFFFE, channels, RATE, RATE * align, align, bits, 22, bits, 0)
+           + bytes.fromhex('0100000000001000800000aa00389b71'))
+    body = (b'WAVE' + b'fmt ' + struct.pack('<I', len(fmt)) + fmt
+            + b'data' + struct.pack('<I', len(raw)) + raw + b'\0' * (len(raw) % 2))
+    pathlib.Path(path).write_bytes(b'RIFF' + struct.pack('<I', len(body)) + body)
     return path
 
 

@@ -4,6 +4,7 @@
 import os
 import shutil
 
+import numpy
 import pytest
 
 from helpers import ALBUM_DR, TRACKS, requires_ffmpeg, run_cli, spiky_sine, write_wav
@@ -20,6 +21,19 @@ def test_report_for_cue_album(tmp_path, wav_image):
     assert any(f'Official DR value:  DR{ALBUM_DR}' in line for line in lines)
     for title, _, dr in TRACKS:
         assert any(title in line and f'DR{dr}' in line for line in lines), title
+
+
+@requires_ffmpeg
+def test_undecodable_file_does_not_stop_the_scan(tmp_path, flac_album):
+    album = tmp_path / 'album'
+    shutil.copytree(flac_album, album)
+    # random bytes: ffprobe sees "Audio: flac, 0 channels", ffmpeg fails
+    (album / '03 - Garbage.flac').write_bytes(numpy.random.default_rng(0).bytes(50000))
+    r = run_cli(album)
+    assert r.returncode == 0, r.stderr
+    assert 'Traceback' not in r.stderr
+    assert '03 - Garbage.flac: ffmpeg could not decode it' in r.stderr
+    assert (album / f'dr14-DR{ALBUM_DR}.txt').is_file()
 
 
 def test_missing_path_exit_code(tmp_path):

@@ -3,6 +3,20 @@
 Notable changes in each release. Versions up to 1.0.16 were released as
 [dr14_t.meter](https://github.com/simon-r/dr14_t.meter) by Simone Riva.
 
+## Unreleased
+
+- Fixed files with more than two channels, and `.wav` files with a `WAVE_FORMAT_EXTENSIBLE`
+  header (multichannel, 24- and 32-bit files from ffmpeg and many DAWs), failing on
+  Python 3.9–3.11 with "unknown format: 65534". dr14meter reads WAV headers itself now,
+  instead of with the `wave` module.
+- 24-bit `.wav` files are read; they failed ("data type 'int24' not understood").
+- Decoding writes no temporary WAV file per track any more: ffmpeg's output is read through a
+  pipe. The DR values are unchanged.
+- A file that ffmpeg can't decode, or whose stream ffprobe can't describe, fails alone with a
+  message; it used to abort the whole run, including `-r`.
+- A `.wav` file whose header claims more data than the file holds is read up to its end.
+  Floating-point, ADPCM and RF64 `.wav` files are refused with a message that says why.
+
 ## 1.2.0 — 2026-12-17
 
 The first release on PyPI since 1.1.5. It includes the changes of 1.1.6, which was only

@@ -59,15 +59,19 @@ Follow-ups:
 - tracks without a `TITLE` show up as `01 - 01 - Album` in the extended report
 - cue sheets embedded in FLAC files
 
-### Decode without temporary files (next)
+### Multichannel files
 
-Pipe ffmpeg's output instead of writing a temporary WAV. Use `-f wav` on the pipe and take
-channels and sample rate from the header; compute the frame count from the byte length,
-since ffmpeg writes a placeholder size on pipes. Parse the header ourselves, for `.wav` files
-too, instead of with the `wave` module: that fixes files with more than two channels on
-Python 3.9–3.11 (see known issues). Don't make decoding depend on ffprobe: the
-fork's raw-PCM version assumes stereo when ffprobe is missing and silently gets mono and
-5.1 files wrong.
+Files with more than two channels are measured like stereo ones: a DR value per channel, and
+the track's DR is the mean over all channels, LFE included, rounded, as the DR specification
+says. It stays the default, so values remain comparable. Quiet channels skew it: a silent
+channel counts as DR0 and pulls the mean down, a near-silent one can have a very high DR and
+push it up. Details: [Multichannel DR](https://github.com/pe7ro/dr14meter/wiki/Multichannel-DR).
+
+Later:
+
+- per-channel DR and RMS in the extended report
+- a notice when a channel is silent or near-silent, since it skews the mean
+- a weighted value, only behind a flag and with its formula written down
 
 ### Automated tests
 
@@ -78,6 +82,8 @@ files with values from the official meter, and tests for `--tag` and the local d
 ## Ideas
 
 - EBU R128 / LUFS loudness next to DR (e.g. via `pyloudnorm` or ffmpeg's `ebur128` filter)
+- floating-point and RF64 (over 4 GB) `.wav` files: refused with an error now; read them
+  directly, or decode them through ffmpeg like the other formats
 - distinct exit codes: no audio found, ffmpeg missing, invalid path, …
 - TOML config instead of the INI `dr14.cfg`
 - replace `out_messages.py` with the `logging` module
@@ -98,12 +104,9 @@ Bugs in the current `master`.
 
 | Problem | Where |
 |---|---|
-| 24-bit WAV files fail to load (`int24` is not a numpy type) | `audio_file_reader.py` `read_wav` |
-| 8-bit WAV is read as signed and scaled by 2^8+1; 8-bit WAV is unsigned and the scale should be 2^7 | `audio_file_reader.py` `read_wav` |
+| 8-bit WAV is read as signed and scaled by 2^8+1; 8-bit WAV is unsigned and the scale should be 2^7 | `audio_file_reader.py` `pcm_to_float` |
 | Non-WAV input is always resampled to 44.1 kHz/16-bit, while WAV is read at its native format | `audio_file_reader.py` `get_cmd_options` |
 | Uppercase extensions (`.FLAC`) are skipped | `dynamic_range_meter.py` `scan_mp`, `read_metadata.py` `scan_dir_metadata` |
-| A file ffmpeg can't decode raises an uncaught error that aborts the whole run, including `-r` | `audio_file_reader.py` `read_audio_file_new` |
-| Files with more than two channels, and `.wav` files with a `WAVE_FORMAT_EXTENSIBLE` header, fail on Python 3.9–3.11 ("unknown format: 65534"): `wave` reads that header only from 3.12, and ffmpeg writes it for every layout but mono and stereo | `audio_file_reader.py` `read_wav` |
 | `--skip` may miss reports whose `report_prefix` has non-ASCII letters on HFS+ ("Mac OS Extended") drives: they list names decomposed (NFD), while the config is usually composed (NFC), and the match compares them as they are. The matching was probed with an NFD name on Linux; not tested on HFS+ | `dr14_utils.py` `find_report_files` |
 | `-q` errors (no database, unknown query) exit with 0 | `dr14_main.py` `parse_database_related` |
 | Writing to the local database crashes: `track_unreadable_failure()` calls `.name` on a string | `read_metadata.py`, `write_dr.py` `write_to_local_dr_database` |

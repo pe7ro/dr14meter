@@ -17,51 +17,134 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-import os
+import io
 import pathlib
-import time
-import sys
-import tempfile
+import struct
 import subprocess
-import wave
-import numpy
-import shutil
+import time
+from typing import NamedTuple, Optional
 
+import numpy
 
 from dr14meter.out_messages import print_msg, dr14_log_info
 from dr14meter.dr14_global import get_ffmpeg_cmd
 
-#from _ftdi1 import NONE
 
-# ffmpeg -i example.m4a -f wav pipe:1 > test.wav
+WAVE_FORMAT_PCM = 0x0001
+WAVE_FORMAT_EXTENSIBLE = 0xFFFE
+# the sub-format of a WAVE_FORMAT_EXTENSIBLE header for integer PCM (KSDATAFORMAT_SUBTYPE_PCM)
+SUBTYPE_PCM = bytes.fromhex('0100000000001000800000aa00389b71')
+# what ffmpeg writes as the RIFF and data sizes when it can't seek back, as on a pipe
+UNKNOWN_SIZE = 0xFFFFFFFF
 
-# def check_command(cmd):
-#     try:
-#         subprocess.run([cmd, '--version'], check=True, stdout=subprocess.DEVNULL)
-#         return True
-#     except FileNotFoundError:
-#         return False
+FORMAT_NAMES = {0x0002: 'ADPCM', 0x0003: 'floating-point', 0x0006: 'A-law', 0x0007: 'mu-law'}
+
+
+class WavFormatError(ValueError):
+    """Not a WAV file, or one whose samples aren't integer PCM."""
+
+
+class WavInfo(NamedTuple):
+    channels: int
+    rate: int
+    sample_width: int           # bytes per sample of one channel
+    data_offset: int            # where the first sample starts, in bytes
+    data_size: Optional[int]    # bytes of samples, None when the header doesn't say
+
+
+def read_wav_header(f):
+    """Read a RIFF/WAVE header from the binary file object f, up to the first sample.
+
+    Accepts integer PCM with a plain header (format tag 1) or a WAVE_FORMAT_EXTENSIBLE one,
+    which ffmpeg writes for more than two channels and the wave module reads only from
+    Python 3.12. Other chunks (LIST, fact, bext, JUNK, ...) are skipped.
+    """
+    head = f.read(12)
+    if head[:4] == b'RF64':
+        raise WavFormatError('RF64 files (WAV over 4 GB) are not supported')
+    if len(head) < 12 or head[:4] != b'RIFF' or head[8:12] != b'WAVE':
+        raise WavFormatError('not a WAV file')
+
+    fmt = None
+    while True:
+        chunk = f.read(8)
+        if len(chunk) < 8:
+            raise WavFormatError('no data chunk')
+        chunk_id, size = chunk[:4], struct.unpack('<I', chunk[4:])[0]
+        if chunk_id == b'data':
+            if fmt is None:
+                raise WavFormatError('the data chunk comes before the fmt chunk')
+            return WavInfo(*fmt, f.tell(), None if size == UNKNOWN_SIZE else size)
+        # chunks are padded to an even size
+        if chunk_id == b'fmt ':
+            fmt = parse_fmt_chunk(f.read(size))
+            f.seek(size & 1, io.SEEK_CUR)
+        else:
+            f.seek(size + (size & 1), io.SEEK_CUR)
+
+
+def parse_fmt_chunk(body):
+    """Channels, rate and bytes per sample from the body of a fmt chunk."""
+    if len(body) < 16:
+        raise WavFormatError('the fmt chunk is too short')
+    tag, channels, rate, _, _, bits = struct.unpack('<HHIIHH', body[:16])
+    if tag == WAVE_FORMAT_EXTENSIBLE:
+        if len(body) < 40:
+            raise WavFormatError('the fmt chunk is too short')
+        if body[24:40] != SUBTYPE_PCM:
+            tag = struct.unpack('<H', body[24:26])[0]
+            raise WavFormatError(f'{FORMAT_NAMES.get(tag, "non-PCM")} samples are not supported')
+    elif tag != WAVE_FORMAT_PCM:
+        raise WavFormatError(f'{FORMAT_NAMES.get(tag, f"format {tag}")} samples are not supported')
+    # like the wave module: the container size, not the valid bits, sets the sample width
+    width = (bits + 7) // 8
+    if not 1 <= width <= 4:
+        raise WavFormatError(f'{bits}-bit samples are not supported')
+    if channels == 0 or rate == 0:
+        raise WavFormatError('the fmt chunk has no channels or no sample rate')
+    return channels, rate, width
+
+
+def frame_range(total_frames, rate, start=None, end=None):
+    """The first frame and the number of frames from start to end (seconds)."""
+    start_frame = 0 if start is None else max(0, int(round(start * rate)))
+    end_frame = total_frames if end is None else min(total_frames, int(round(end * rate)))
+    start_frame = min(start_frame, total_frames)
+    return start_frame, max(0, end_frame - start_frame)
+
+
+def pcm_to_float(buf, nframes, channels, width, offset=0):
+    """Samples from little-endian PCM bytes, as an array of shape (nframes, channels)."""
+    count = nframes * channels
+    if width == 3:
+        # into the upper three bytes of an int32, then shifted back down, keeping the sign
+        padded = numpy.zeros((count, 4), dtype=numpy.uint8)
+        padded[:, 1:] = numpy.frombuffer(buf, dtype=numpy.uint8, count=3 * count,
+                                         offset=offset).reshape(count, 3)
+        y = padded.view('<i4').reshape(nframes, channels) >> 8
+    else:
+        dtype = {1: 'i1', 2: '<i2', 4: '<i4'}[width]
+        y = numpy.frombuffer(buf, dtype=dtype, count=count, offset=offset).reshape(nframes, channels)
+    # 8-bit WAV is unsigned and should be scaled by 2**7: a known issue (ROADMAP.md), kept as is
+    scale = 2 ** 8 + 1 if width == 1 else 2 ** (8 * width - 1) + 1
+    return y / numpy.float32(scale)
+
+
+def set_track(target, info, y):
+    target.channels = info.channels
+    target.Fs = info.rate
+    target.sample_width = info.sample_width
+    target.Y = y
 
 
 class AudioFileReader:
+    """Decodes through ffmpeg, which writes 16-bit PCM at 44.1 kHz as WAV to a pipe."""
 
     def __init__(self):
         self.__ffmpeg_cmd = get_ffmpeg_cmd()
 
-        if sys.platform.startswith('win'):
-            c = self.get_cmd()
-            if shutil.which(c):
-                self.__cmd = self.get_cmd()
-            else:
-                print_msg(f'Unable to find "{c}" in PATH')
-        else:
-            self.__cmd = self.get_cmd()
-
-    def get_cmd(self):
-        return self.__ffmpeg_cmd
-
-    def get_cmd_options(self, file_name, tmp_file, start=None, end=None):
-        opts = ['-y']
+    def get_cmd_options(self, file_name, start=None, end=None):
+        opts = ['-nostdin', '-v', 'error']
 
         # -ss/-to as *input* options (before -i) seek/trim the source file itself,
         # which is what we need to carve a single track out of a cue-sheet image.
@@ -70,13 +153,10 @@ class AudioFileReader:
         if end is not None:
             opts += ['-to', f'{end:.6f}']
 
-        opts += [
-            '-i',
-            file_name,
-            *'-b:a 16 -ar 44100'.split(),
-            tmp_file,
-            '-loglevel', 'quiet',
-        ]
+        # Resampling every file to 44.1 kHz is a known issue (ROADMAP.md), kept so results stay
+        # the same. +bitexact and -map_metadata -1 keep the encoder name and tags out of the header.
+        opts += ['-i', str(file_name), '-map_metadata', '-1', '-c:a', 'pcm_s16le', '-ar', '44100',
+                 '-fflags', '+bitexact', '-f', 'wav', 'pipe:1']
         return opts
 
     def read_audio_file_new(self, file_name, target, start=None, end=None):
@@ -84,23 +164,36 @@ class AudioFileReader:
 
         time_a = time.time_ns()
 
-        full_command = self.__cmd
-
-        # a unique name: cue-sheet tracks decode the same file in parallel
-        fd, tmp_file = tempfile.mkstemp(prefix=f"{file_name.stem}-", suffix=".wav")
-        os.close(fd)
-        tmp_file = pathlib.Path(tmp_file)
-        full_command = [full_command] + self.get_cmd_options(file_name, tmp_file, start, end)
+        cmd = [self.__ffmpeg_cmd] + self.get_cmd_options(file_name, start, end)
         try:
-            subprocess.check_call(full_command, shell=False)
-            ret_f = self.read_wav(tmp_file, target)
-        finally:
-            tmp_file.unlink(missing_ok=True)
+            proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True)
+        except OSError as exc:
+            print_msg(f'{file_name.name}: cannot run {self.__ffmpeg_cmd}: {exc}')
+            return False
+        if proc.returncode != 0:
+            lines = proc.stderr.decode(errors='replace').strip().splitlines()
+            print_msg(f'{file_name.name}: ffmpeg could not decode it'
+                      + (f': {lines[-1]}' if lines else f' (exit code {proc.returncode})'))
+            return False
+
+        data = proc.stdout
+        try:
+            info = read_wav_header(io.BytesIO(data))
+            frame_size = info.channels * info.sample_width
+            size = len(data) - info.data_offset
+            if info.data_size is not None:
+                size = min(size, info.data_size)
+            nframes = size // frame_size
+            set_track(target, info,
+                      pcm_to_float(data, nframes, info.channels, info.sample_width, info.data_offset))
+        except WavFormatError as exc:
+            print_msg(f'{file_name.name}: unexpected output from ffmpeg: {exc}')
+            return False
 
         time_a = time.time_ns() - time_a
         dr14_log_info(f"AudioFileReader.read_audio_file_new: Clock: {time_a / 1000_000_000:2.8f}")
 
-        return ret_f
+        return True
 
     def read_wav(self, file_name, target, start=None, end=None):
         file_name = pathlib.Path(file_name)
@@ -108,43 +201,18 @@ class AudioFileReader:
         time_a = time.time_ns()
 
         try:
-            with wave.open(str(file_name), 'rb') as wave_read:
-
-                target.channels = wave_read.getnchannels()
-                target.Fs = wave_read.getframerate()
-                target.sample_width = wave_read.getsampwidth()
-
-                total_frames = wave_read.getnframes()
-
-                start_frame = 0 if start is None else max(0, int(round(start * target.Fs)))
-                end_frame = total_frames if end is None else min(total_frames, int(round(end * target.Fs)))
-                start_frame = min(start_frame, total_frames)
-                nframes = max(0, end_frame - start_frame)
-
-                if start_frame:
-                    wave_read.setpos(start_frame)
-
-                #print_msg( file_name + "!!!!!!!!!!!!: " + str(target.channels) + " " + str(target.sample_width ) + " " + str( target.Fs ) + " " + str( nframes ) )
-
-                X = wave_read.readframes(nframes)
-                sample_type = f"int{target.sample_width * 8}"
-                target.Y = numpy.frombuffer(X, dtype=sample_type).reshape(nframes, target.channels)
-
-            if sample_type == 'int16':
-                convert_16_bit = numpy.float32(2 ** 15 + 1)
-                target.Y = target.Y / convert_16_bit
-            elif sample_type == 'int32':
-                convert_32_bit = numpy.float32(2 ** 31 + 1)
-                target.Y = target.Y / convert_32_bit
-            else:
-                convert_8_bit = numpy.float32(2 ** 8 + 1)
-                target.Y = target.Y / convert_8_bit
-
-            #print_msg( "target.Y: " + str(target.Y.dtype) )
+            with open(file_name, 'rb') as f:
+                info = read_wav_header(f)
+                frame_size = info.channels * info.sample_width
+                size = f.seek(0, io.SEEK_END) - info.data_offset
+                if info.data_size is not None:
+                    size = min(size, info.data_size)
+                start_frame, nframes = frame_range(size // frame_size, info.rate, start, end)
+                f.seek(info.data_offset + start_frame * frame_size)
+                buf = f.read(nframes * frame_size)
+            set_track(target, info, pcm_to_float(buf, nframes, info.channels, info.sample_width))
         except Exception as exc:
-            self.__init__()
-            print_msg(f"Unexpected error reading WAV: {exc}")
-            print_msg("\n - ERROR ! ")
+            print_msg(f"{file_name.name}: cannot read the WAV file: {exc}")
             return False
 
         time_a = time.time_ns() - time_a
@@ -157,10 +225,3 @@ class WavFileReader(AudioFileReader):
 
     def read_audio_file_new(self, file_name, target, start=None, end=None):
         return self.read_wav(file_name, target, start, end)
-
-    def get_cmd(self):
-        return ""
-
-    def get_cmd_options(self, file_name, tmp_file, start=None, end=None):
-        return ""
-

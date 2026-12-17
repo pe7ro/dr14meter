@@ -124,7 +124,13 @@ class RetrieveMetadata:
             if m is not None:
                 track[t] = f(m.group(1))
 
-        self.__read_stream_info(data_txt, track)
+        try:
+            self.__read_stream_info(data_txt, track)
+        except (AttributeError, IndexError, NameError):
+            # no "Stream ... Audio:" line, or one without the usual fields, e.g. "Audio: flac,
+            # 0 channels" for a file that isn't audio at all
+            self._tracks[file_path.name] = None
+            raise UnreadableAudioFileException(f"problematic file: {file_path}")
         self._tracks[file_path.name] = track
 
 
