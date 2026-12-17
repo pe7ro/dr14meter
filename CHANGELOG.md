@@ -3,7 +3,7 @@
 Notable changes in each release. Versions up to 1.0.16 were released as
 [dr14_t.meter](https://github.com/simon-r/dr14_t.meter) by Simone Riva.
 
-## Unreleased
+## 1.3.0 — 2026-12-17
 
 - Fixed files with more than two channels, and `.wav` files with a `WAVE_FORMAT_EXTENSIBLE`
   header (multichannel, 24- and 32-bit files from ffmpeg and many DAWs), failing on
