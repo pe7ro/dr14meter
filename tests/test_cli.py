@@ -131,26 +131,25 @@ def test_weighted_options_mark_the_report(tmp_path):
 
 def test_recursive_scan_keeps_each_folders_output_together(tmp_path):
     # one pool measures all folders, the next folders' tracks while the current one finishes;
-    # each folder's lines still come between its header and its result, in file order
-    folders = {'a': [0.1, 0.5, 0.1], 'b': [0.5], 'c': [], 'd': [0.1, 0.5]}
-    for name, amplitudes in folders.items():
-        (tmp_path / name).mkdir()
-        for i, amplitude in enumerate(amplitudes, 1):
-            write_wav(tmp_path / name / f'{name}{i}.wav', spiky_sine(amplitude))
+    # each folder's lines still come between its header and its result, in file order, and the
+    # folders come sorted, each right before its subfolders
+    folders = {'a': [0.1, 0.5, 0.1], 'a/x': [0.5], 'a b': [], 'b': [0.1, 0.5]}
+    for name in reversed(list(folders)):
+        (tmp_path / name).mkdir(parents=True, exist_ok=True)
+        for i, amplitude in enumerate(folders[name], 1):
+            write_wav(tmp_path / name / f'{name[-1]}{i}.wav', spiky_sine(amplitude))
     r = run_cli('-r', tmp_path)
     assert r.returncode == 0, r.stderr
     lines = r.stderr.splitlines()
+    headers = [i for i, line in enumerate(lines) if line.startswith('> Scan Dir: ')]
+    assert [lines[i] for i in headers] == ([f'> Scan Dir: {tmp_path} ']
+                                           + [f'> Scan Dir: {tmp_path / name} ' for name in folders])
 
-    def index(text):
-        return next(i for i, line in enumerate(lines) if text in line)
-
-    expected = {'a': 13, 'b': 4, 'd': 11}  # round((18 + 4 + 18) / 3), 4, round((18 + 4) / 2)
-    # folders come in the order the file system lists them
-    starts = sorted([(index(f'> Scan Dir: {tmp_path / name} '), name) for name in folders])
-    for (start, name), (end, _) in zip(starts, starts[1:] + [(len(lines), None)]):
-        section, amplitudes = lines[start:end], folders[name]
+    expected = {'a': 13, 'a/x': 4, 'b': 11}  # round((18 + 4 + 18) / 3), 4, round((18 + 4) / 2)
+    for name, start, end in zip(folders, headers[1:], headers[2:] + [len(lines)]):
+        section = lines[start:end]
         tracks = [line.split(':')[0] for line in section if ': \t DR ' in line]
-        assert tracks == [f'{name}{i}.wav' for i in range(1, len(amplitudes) + 1)], section
+        assert tracks == [f'{name[-1]}{i}.wav' for i in range(1, len(folders[name]) + 1)], section
         if name in expected:
             assert f'DR = {expected[name]}' in section, section
             assert (tmp_path / name / f'dr14-DR{expected[name]}.txt').is_file()

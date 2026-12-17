@@ -26,6 +26,8 @@ Notable changes in each release. Versions up to 1.0.16 were released as
   tracks start while the current folder finishes, so no thread waits at the end of a folder.
   Each folder's console lines stay together, and its tracks are listed in file order. With the
   changes above, a recursive scan of album folders takes about 15 % less time.
+- A recursive scan goes through the folders in sorted order, each folder right before its
+  subfolders; it took them in the order the file system listed them.
 - The RMS column is exact: it read low on long tracks, by up to 0.16 dB on four-minute tracks,
   because of float32 rounding. DR values are unchanged.
 - DR is never negative: a channel whose loudest blocks' RMS (scaled by √2) exceeds its peak, as

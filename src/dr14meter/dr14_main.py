@@ -206,7 +206,8 @@ def main():
 
     subdirlist = [path_name]
     if options.recursive:
-        subdirlist += [p for p in path_name.rglob('*') if p.is_dir()]
+        # sorted part by part, so each folder comes right before its subfolders
+        subdirlist += sorted(p for p in path_name.rglob('*') if p.is_dir())
 
     # utils options
     if run_analysis_opt(options, path_name):
