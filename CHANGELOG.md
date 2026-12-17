@@ -19,11 +19,13 @@ Notable changes in each release. Versions up to 1.0.16 were released as
 - Removed `compute_drv.py`, an experimental measure nothing called.
 - The DR computation is about ten times faster, and ffprobe reads several files' tags at once;
   a folder scan takes a little over half the time it did.
-- The DR is computed on the decoded integer samples, without a floating-point copy of the track:
-  a scan needs about a tenth less CPU time and a third less memory. The reports are unchanged.
+- The DR is computed on the decoded integer samples, without a floating-point copy of the
+  track, and ffmpeg's output is read in a few large reads. A scan needs about half the memory
+  it did. The reports are unchanged.
 - A recursive scan (`-r`) measures all folders with one set of threads: the next folders'
   tracks start while the current folder finishes, so no thread waits at the end of a folder.
-  Each folder's console lines stay together, and its tracks are listed in file order.
+  Each folder's console lines stay together, and its tracks are listed in file order. With the
+  changes above, a recursive scan of album folders takes about 15 % less time.
 - The RMS column is exact: it read low on long tracks, by up to 0.16 dB on four-minute tracks,
   because of float32 rounding. DR values are unchanged.
 - DR is never negative: a channel whose loudest blocks' RMS (scaled by √2) exceeds its peak, as

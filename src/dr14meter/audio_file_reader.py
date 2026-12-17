@@ -21,6 +21,8 @@ import io
 import pathlib
 import struct
 import subprocess
+import sys
+import threading
 import time
 from typing import NamedTuple, Optional
 
@@ -28,6 +30,15 @@ import numpy
 
 from dr14meter.out_messages import print_msg, dr14_log_info
 from dr14meter.dr14_global import get_ffmpeg_cmd
+
+try:
+    import fcntl
+    # Linux: the pipe from ffmpeg holds 1 MB instead of 64 kB (F_SETPIPE_SZ is in fcntl from
+    # Python 3.10)
+    PIPE_SIZE_FLAG = getattr(fcntl, 'F_SETPIPE_SZ', 1031 if sys.platform.startswith('linux') else None)
+except ImportError:
+    PIPE_SIZE_FLAG = None
+PIPE_SIZE = 1 << 20
 
 
 WAVE_FORMAT_PCM = 0x0001
@@ -138,6 +149,23 @@ def pcm_to_float(buf, nframes, channels, width, offset=0):
     return y / numpy.float32(scale)
 
 
+def read_output(proc):
+    """All of the output of proc, a Popen with stdout and stderr pipes: stdout in a few large
+    reads (communicate() reads 32 kB at a time and keeps every piece until the end), stderr in a
+    thread, so that a full stderr pipe can't stop ffmpeg."""
+    if PIPE_SIZE_FLAG is not None:
+        try:
+            fcntl.fcntl(proc.stdout.fileno(), PIPE_SIZE_FLAG, PIPE_SIZE)
+        except OSError:
+            pass
+    err = []
+    reader = threading.Thread(target=lambda: err.append(proc.stderr.read()))
+    reader.start()
+    out = proc.stdout.read()
+    reader.join()
+    return out, err[0]
+
+
 def set_track(target, info, samples):
     target.channels = info.channels
     target.Fs = info.rate
@@ -174,17 +202,18 @@ class AudioFileReader:
 
         cmd = [self.__ffmpeg_cmd] + self.get_cmd_options(file_name, start, end)
         try:
-            proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True)
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE)
         except OSError as exc:
             print_msg(f'{file_name.name}: cannot run {self.__ffmpeg_cmd}: {exc}')
             return False
+        with proc:
+            data, err = read_output(proc)
         if proc.returncode != 0:
-            lines = proc.stderr.decode(errors='replace').strip().splitlines()
+            lines = err.decode(errors='replace').strip().splitlines()
             print_msg(f'{file_name.name}: ffmpeg could not decode it'
                       + (f': {lines[-1]}' if lines else f' (exit code {proc.returncode})'))
             return False
-
-        data = proc.stdout
         try:
             info = read_wav_header(io.BytesIO(data))
             frame_size = info.channels * info.sample_width

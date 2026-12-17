@@ -4,13 +4,15 @@
 import io
 import math
 import struct
+import subprocess
+import sys
 import tempfile
 
 import numpy
 import pytest
 
 from dr14meter.audio_file_reader import (AudioFileReader, WavFormatError, WavInfo, pcm_to_float,
-                                         read_wav_header)
+                                         read_output, read_wav_header)
 from dr14meter.audio_track import AudioTrack
 from dr14meter.compute_dr14 import compute_dr14
 from helpers import RATE, SPIKE, TRACKS, requires_ffmpeg, spiky_sine, to_flac, write_wav
@@ -149,3 +151,14 @@ def test_undecodable_file_fails_alone(tmp_path):
     path = tmp_path / 'garbage.flac'
     path.write_bytes(numpy.random.default_rng(0).bytes(50000))
     assert not AudioTrack().open(path)
+
+
+def test_read_output_with_much_on_stderr():
+    # more than a pipe holds on stderr before any stdout: a reader that only read stdout would
+    # wait for ffmpeg, and ffmpeg for it
+    code = "import sys; sys.stderr.write('e' * 300000); sys.stderr.flush(); sys.stdout.buffer.write(b'x' * 3000000)"
+    proc = subprocess.Popen([sys.executable, '-c', code], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    with proc:
+        out, err = read_output(proc)
+    assert proc.returncode == 0
+    assert out == b'x' * 3000000 and err == b'e' * 300000
