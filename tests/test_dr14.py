@@ -50,3 +50,11 @@ def test_scan_folder(album, request):
     assert dr.scan_mp(request.getfixturevalue(album), 2) == len(TRACKS)
     assert [x['dr14'] for x in dr.res_list] == [expected for _, _, expected in TRACKS]
     assert dr.dr14 == ALBUM_DR
+
+
+def test_rms_is_exact_on_long_tracks():
+    # float32 sums along the time axis used to read low on long tracks
+    y = spiky_sine(0.1, seconds=300).astype(numpy.float32)
+    dr, peak, rms = compute_dr14(y, RATE)
+    exact = 20 * math.log10(math.sqrt(2 * numpy.mean(y.astype(numpy.float64) ** 2)))
+    assert rms == pytest.approx(exact, abs=1e-6)

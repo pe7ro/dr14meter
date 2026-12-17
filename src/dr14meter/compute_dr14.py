@@ -18,90 +18,84 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 
-from dr14meter.audio_math import audio_min, max_dynamic, decibel_u, dr_rms
+from dr14meter.audio_math import audio_min, max_dynamic, decibel_u
 from dr14meter.out_messages import dr14_log_debug, dr14_log_info
 
 import numpy as np
 
-import math
 import time
+
+BLOCK_SECONDS = 3
+LOUDEST_SHARE = 0.2
+
+
+def sums_and_peaks(y):
+    """Sums of squares (float64) and peaks of each channel of y, an array (blocks, samples,
+    channels). One channel at a time, so each reduction runs along the samples."""
+    sum_sq = np.empty((y.shape[0], y.shape[2]))
+    peaks = np.empty((y.shape[0], y.shape[2]))
+    for c in range(y.shape[2]):
+        x = y[:, :, c]
+        sum_sq[:, c] = np.einsum('ij,ij->i', x, x, dtype=np.float64)
+        peaks[:, c] = np.maximum(x.max(axis=1), -x.min(axis=1))
+    return sum_sq, peaks
 
 
 def compute_dr14(Y, Fs, duration=None):
+    """DR, peak and RMS (dB) of the samples Y, an array (samples, channels) with full scale 1.
 
-    s = Y.shape
-
-    if len(Y.shape) > 1:
-        ch = s[1]
-    else:
-        ch = 1
-
-    if Fs == 44100:
-        delta_fs = 60
-    else:
-        delta_fs = 0
-
-    dr14_log_debug("compute_dr14: Y: Fs: %d ; ch: %d ; shape: %d " % (Fs, ch, s[0]))
-    time_a = time.time()
-
-    block_time = 3
-    cut_best_bins = 0.2
-    block_samples = block_time * (Fs + delta_fs)
-
-    seg_cnt = int(math.floor(s[0] / block_samples) + 1)
-
-    if seg_cnt < 1:
-        dr14_log_debug("compute_dr14: EXIT - too short")
+    Each channel is cut into blocks of 3 s; a channel's DR is the ratio of its second-highest
+    block peak to the RMS of its loudest 20 % of blocks. The track's DR is the mean
+    of the channels' DR, rounded.
+    """
+    if Y.ndim == 1:
+        Y = Y[:, np.newaxis]
+    n, ch = Y.shape
+    if n == 0:
         return 0, -100, -100
 
-    curr_sam = 0
+    dr14_log_debug("compute_dr14: Y: Fs: %d ; ch: %d ; shape: %d " % (Fs, ch, n))
+    time_a = time.time()
+
+    # at 44.1 kHz a block has 132480 samples (3 * 44160), as the DR specification gives it
+    block_samples = BLOCK_SECONDS * (Fs + (60 if Fs == 44100 else 0))
+    full = n // block_samples
+    seg_cnt = full + 1
+
     rms = np.zeros((seg_cnt, ch))
     peaks = np.zeros((seg_cnt, ch))
+    sum_sq = np.zeros((seg_cnt, ch))
+    if full:
+        sum_sq[:full], peaks[:full] = sums_and_peaks(Y[:full * block_samples].reshape(full, block_samples, ch))
+        rms[:full] = np.sqrt(2.0 * sum_sq[:full] / block_samples)
 
-    for i in range(seg_cnt - 1):
-        rms[i, :] = np.sqrt(2.0 * np.sum(Y[curr_sam:curr_sam + block_samples, :]**2.0, 0) /
-                            float(block_samples))
-        peaks[i, :] = np.max(np.abs(Y[curr_sam:curr_sam + block_samples, :]), 0)
-        curr_sam = curr_sam + block_samples
-
-    i = seg_cnt - 1
-
-    if curr_sam < s[0]:
-        rms[i, :] = dr_rms(Y[curr_sam:s[0] - 1, :])
-        peaks[i, :] = np.max(np.abs(Y[curr_sam:s[0] - 1, :]), 0)
+    # the last, partial block leaves out the track's last sample
+    rest = Y[full * block_samples:n - 1]
+    if len(rest):
+        sum_sq[full], peaks[full] = (x[0] for x in sums_and_peaks(rest[np.newaxis]))
+        rms[full] = np.sqrt(2.0 * sum_sq[full] / len(rest))
+    total_sq = sum_sq.sum(axis=0)
+    if full * block_samples < n:
+        total_sq += np.square(Y[n - 1], dtype=np.float64)
 
     peaks = np.sort(peaks, 0)
     rms = np.sort(rms, 0)
 
-    n_blk = int(math.floor(seg_cnt * cut_best_bins))
-    if n_blk == 0:
-        n_blk = 1
+    n_blk = max(1, int(seg_cnt * LOUDEST_SHARE))
+    rms_sum = np.sum(rms[seg_cnt - n_blk:] ** 2, 0)
 
-    r = np.arange(seg_cnt - n_blk, seg_cnt)
-
-    rms_sum = np.sum(rms[r, :]**2, 0)
-
-    ch_dr14 = -20.0 * np.log10(np.sqrt(rms_sum / n_blk) * 1.0 / peaks[seg_cnt - 2, :])
-
-    err_i = np.logical_or(rms_sum < audio_min(), np.abs(ch_dr14) > max_dynamic(24))
+    with np.errstate(divide='ignore', invalid='ignore'):
+        ch_dr14 = -20.0 * np.log10(np.sqrt(rms_sum / n_blk) / peaks[seg_cnt - 2, :])
+    err_i = np.logical_or(rms_sum < audio_min(), ~(np.abs(ch_dr14) <= max_dynamic(24)))
     ch_dr14[err_i] = 0.0
 
     dr14 = round(np.mean(ch_dr14))
 
     db_peak = decibel_u(np.max(peaks), 1.0)
-
-    #y_rms = np.sqrt(np.sum(((np.sum(Y, 1) / 2)**2)) / Y.shape[0])
-
-    y_rms = dr_rms(Y)
-    y_rms = np.mean(y_rms)
-
-    db_rms = decibel_u(y_rms, 1.0)
+    db_rms = decibel_u(np.mean(np.sqrt(2.0 * total_sq / n)), 1.0)
 
     if duration is not None:
-        duration.set_samples(s[0], Fs)
-
-    # if Dr_lr is not None:
-    #     Dr_lr = ch_dr14
+        duration.set_samples(n, Fs)
 
     time_b = time.time()
     dr14_log_info("compute_dr14: Clock: %2.8f" % (time_b - time_a))

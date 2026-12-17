@@ -17,6 +17,10 @@ Notable changes in each release. Versions up to 1.0.16 were released as
 - A `.wav` file whose header claims more data than the file holds is read up to its end.
   Floating-point, ADPCM and RF64 `.wav` files are refused with a message that says why.
 - Removed `compute_drv.py`, an experimental measure nothing called.
+- The DR computation is about ten times faster.
+- The RMS column is exact: it read low on long tracks, by up to 0.16 dB on four-minute tracks,
+  because of float32 rounding. DR values are unchanged.
+- A track whose last block is a single sample no longer fails.
 
 ## 1.2.0 — 2026-12-17
 
