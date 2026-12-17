@@ -122,10 +122,15 @@ def get_collection_dir():
 
 
 def get_report_prefix():
+    cfg_file = get_config_file()
     config = ConfigParser.ConfigParser()
-    config.read(get_config_file())
+    config.read(cfg_file)
     # Older configs have no output section. Percent signs are literal filename text.
-    return parse_report_prefix(config.get('output', 'report_prefix', raw=True, fallback=DEFAULT_REPORT_PREFIX))
+    value = config.get('output', 'report_prefix', raw=True, fallback=DEFAULT_REPORT_PREFIX)
+    try:
+        return parse_report_prefix(value)
+    except ValueError as exc:
+        raise ValueError(f'[output] report_prefix in {cfg_file}: {exc}') from None
 
 
 def parse_report_prefix(value):
@@ -135,16 +140,16 @@ def parse_report_prefix(value):
         value = value[1:-1]
     elif re.search(r'\s[;#]', value):
         # ConfigParser takes an inline comment as part of the value.
-        raise ValueError('output.report_prefix: put comments on their own line, '
-                         'or quote the value if " ;" or " #" belongs to the prefix')
+        raise ValueError('an unquoted value must not contain " ;" or " #". '
+                         'Put comments on their own line, or quote the whole value.')
     for char in value:
         if char in FORBIDDEN_PREFIX_CHARS or unicodedata.category(char) in FORBIDDEN_PREFIX_CATEGORIES:
-            raise ValueError(f'output.report_prefix must not contain {char!r} '
-                             f'(nor control characters or any of {" ".join(FORBIDDEN_PREFIX_CHARS)})')
+            raise ValueError(f'{char!r} is not allowed. '
+                             f'Remove control characters and any of {" ".join(FORBIDDEN_PREFIX_CHARS)} from it.')
     size = len(value.encode('utf-8'))
     if size > MAX_REPORT_PREFIX_BYTES:
-        raise ValueError(f'output.report_prefix is too long: {size} bytes in UTF-8, '
-                         f'at most {MAX_REPORT_PREFIX_BYTES} allowed')
+        raise ValueError(f'the prefix has {size} bytes in UTF-8. '
+                         f'Shorten it to at most {MAX_REPORT_PREFIX_BYTES}.')
     return value
 
 

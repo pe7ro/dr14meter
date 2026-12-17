@@ -169,7 +169,7 @@ def test_parse_prefix(value, prefix):
     'x' * 101, 'é' * 51,
 ])
 def test_parse_prefix_rejects(value):
-    with pytest.raises(ValueError, match='report_prefix'):
+    with pytest.raises(ValueError):
         config.parse_report_prefix(value)
 
 
@@ -194,6 +194,7 @@ def test_invalid_prefix_fails_before_scanning(config_file, tmp_path, prefix):
     set_prefix(config_file, prefix)
     r = run_cli(tmp_path)
     assert r.returncode == 1
-    assert 'report_prefix' in r.stderr
+    # The error says which setting in which file is wrong.
+    assert f'[output] report_prefix in {config_file}: ' in r.stderr
     assert 'Traceback' not in r.stderr
     assert '> Scan Dir:' not in r.stderr
