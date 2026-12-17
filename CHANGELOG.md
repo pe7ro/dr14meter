@@ -30,6 +30,8 @@ Notable changes in each release. Versions up to 1.0.16 were released as
   the rounded track values, which can differ by 1 when that mean lies near .5: tracks of DR 6.4,
   6.4 and 7.4 now give DR7 instead of DR6. `--weight_album_by_length` uses the unrounded values
   too.
+- Halves round up: a value of exactly 6.5 is DR7. Python's rounding took halves to the even
+  neighbour (6.5 to DR6, 7.5 to DR8). With unrounded values exact halves are rare.
 - More file types: AIFF (`.aif`, `.aiff`, `.aifc`), `.aac`, `.mka`, `.webm`, `.caf`, `.w64`,
   `.mp2`, `.tta`, `.mpc`, `.spx` and `.tak`. Extensions match in any letter case; files such as
   `.FLAC` were skipped.

@@ -7,7 +7,7 @@ import numpy
 import pytest
 
 from dr14meter.audio_track import AudioTrack
-from dr14meter.compute_dr14 import compute_dr14
+from dr14meter.compute_dr14 import compute_dr14, round_dr
 from dr14meter.dynamic_range_meter import DynamicRangeMeter
 from helpers import ALBUM_DR, RATE, SPIKE, TRACKS, requires_ffmpeg, spiky_sine, to_flac, write_wav
 
@@ -99,4 +99,17 @@ def test_album_dr_is_the_mean_of_unrounded_track_drs(tmp_path):
     dr = DynamicRangeMeter()
     assert dr.scan_mp(tmp_path, 2) == 3
     assert sorted(x['dr14'] for x in dr.res_list) == [6, 6, 7]
+    assert dr.dr14 == 7
+
+
+@pytest.mark.parametrize('value, expected', [(6.5, 7), (7.5, 8), (8.5, 9), (6.4999, 6), (0.0, 0), (0.5, 1)])
+def test_halves_round_up(value, expected):
+    assert round_dr(value) == expected
+
+
+def test_album_mean_on_a_half_rounds_up():
+    dr = DynamicRangeMeter()
+    dr.res_list = [{'dr14': 6, 'dr_unrounded': 6.25, 'duration_sec': 60},
+                   {'dr14': 7, 'dr_unrounded': 6.75, 'duration_sec': 60}]
+    assert dr.compute_album_dr() == 2
     assert dr.dr14 == 7

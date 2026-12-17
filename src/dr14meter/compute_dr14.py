@@ -21,6 +21,7 @@
 from dr14meter.audio_math import audio_min, max_dynamic, decibel_u
 from dr14meter.out_messages import dr14_log_debug, dr14_log_info
 
+import math
 import numpy as np
 
 import time
@@ -42,8 +43,9 @@ def sums_and_peaks(y):
 
 
 def round_dr(dr):
-    """The integer DR shown for a track or an album."""
-    return int(round(dr))
+    """The integer DR shown for a track or an album: the nearest integer, halves rounded up
+    (6.5 is DR7; Python's round() would take it to the even 6)."""
+    return int(math.floor(dr + 0.5))
 
 
 def compute_dr14(Y, Fs, duration=None, weight_channels=False):
