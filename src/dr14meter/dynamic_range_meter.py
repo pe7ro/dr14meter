@@ -17,6 +17,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 import concurrent.futures
+import functools
 import os
 import pathlib
 
@@ -33,10 +34,16 @@ from dr14meter.out_messages import print_err, print_msg, print_out, flush_msg
 
 class DynamicRangeMeter:
 
-    def __init__(self):
+    def __init__(self, weight_album=False, weight_channels=False):
         self.res_list = []
         self.dir_name = ''
         self.dr14 = 0
+        # unofficial options: the album DR weighted by track length, and the DR of a track with
+        # more than two channels weighted by the channels' loudness
+        self.weight_album = weight_album
+        self.weight_channels = weight_channels
+        # True when a weighting changed something, so the reports don't call the value official
+        self.weighted = False
         self.meta_data = RetrieveMetadata()
         self.__write_to_local_db = False
         self.coll_dir = os.path.realpath(get_collection_dir())
@@ -46,11 +53,33 @@ class DynamicRangeMeter:
 
     def scan_file(self, file_name):
         file_name = pathlib.Path(file_name)
-        res = run_mp(file_name)
+        res = run_mp(file_name, weight_channels=self.weight_channels)
         if not res['fail']:
             self.dr14 = self.dr14 + res['dr14']
             self.res_list.append(res)
+            self.weighted = self.weight_channels and res['channels'] > 2
         return not res['fail']
+
+    def dr_label(self):
+        return "Weighted DR value" if self.weighted else "Official DR value"
+
+    def compute_album_dr(self):
+        """Set self.dr14 to the album DR of self.res_list and return the number of tracks
+        counted: the mean of the track DRs, rounded; with weight_album each track counts by
+        its length."""
+        counted = [d for d in self.res_list if d['dr14'] > min_dr()]
+        self.weighted = ((self.weight_album and len(counted) > 1)
+                         or (self.weight_channels and any(d['channels'] > 2 for d in counted)))
+        if not counted:
+            self.dr14 = 0
+            return 0
+        total = sum(d['duration_sec'] for d in counted)
+        if self.weight_album and total > 0:
+            dr = sum(d['dr14'] * d['duration_sec'] for d in counted) / total
+        else:
+            dr = sum(d['dr14'] for d in counted) / len(counted)
+        self.dr14 = int(round(dr))
+        return len(counted)
 
     def write_to_local_database(self):
 
@@ -109,9 +138,10 @@ class DynamicRangeMeter:
             # #6 DR14 Report File Missing Tracks That Appear in Console Output
             # with concurrent.futures.ProcessPoolExecutor(max_workers=thread_cnt) as executor:
             with concurrent.futures.ThreadPoolExecutor(max_workers=thread_cnt) as executor:
-                results = list(executor.map(run_mp, job_queue))
+                results = list(executor.map(functools.partial(run_mp, weight_channels=self.weight_channels),
+                                            job_queue))
         else:
-            results = [run_mp(x) for x in job_queue]
+            results = [run_mp(x, weight_channels=self.weight_channels) for x in job_queue]
 
         # #6 DR14 Report File Missing Tracks That Appear in Console Output
         if len(results) != len(job_queue):
@@ -120,19 +150,11 @@ class DynamicRangeMeter:
         self.res_list = [x for x in results if not x['fail']]
         # self.res_list = sorted(self.res_list, key=lambda res: res['file_name'])
 
-        succ = 0
-        for d in self.res_list:
-            if d['dr14'] > min_dr():
-                self.dr14 = self.dr14 + d['dr14']
-                succ = succ + 1
+        succ = self.compute_album_dr()
 
         self.meta_data.scan_dir_metadata(job_queue)
 
-        if len(self.res_list) > 0 and succ > 0:
-            self.dr14 = int(round(self.dr14 / succ))
-            return succ
-        else:
-            return 0
+        return succ
 
     def scan_cue(self, dir_name, cue_path: pathlib.Path, audio_path: pathlib.Path, thread_cnt=None):
         """Split a single audio file into tracks according to a cue sheet and
@@ -156,9 +178,10 @@ class DynamicRangeMeter:
 
         if thread_cnt and thread_cnt > 1:
             with concurrent.futures.ThreadPoolExecutor(max_workers=thread_cnt) as executor:
-                results = list(executor.map(run_mp_cue, jobs))
+                results = list(executor.map(functools.partial(run_mp_cue, weight_channels=self.weight_channels),
+                                            jobs))
         else:
-            results = [run_mp_cue(j) for j in jobs]
+            results = [run_mp_cue(j, weight_channels=self.weight_channels) for j in jobs]
 
         # tracks finish in whatever order their thread completes; print them
         # back out in track order, aligned to this album's longest title
@@ -172,30 +195,22 @@ class DynamicRangeMeter:
 
         self.res_list = [x for x in results if not x['fail']]
 
-        succ = 0
-        for d in self.res_list:
-            if d['dr14'] > min_dr():
-                self.dr14 = self.dr14 + d['dr14']
-                succ = succ + 1
+        succ = self.compute_album_dr()
 
         durations_sec = {x['file_name']: x.get('duration_sec') for x in self.res_list}
         self.meta_data.scan_cue_metadata(cue, audio_path, [j[3] for j in jobs], durations_sec)
 
-        if len(self.res_list) > 0 and succ > 0:
-            self.dr14 = int(round(self.dr14 / succ))
-            return succ
-        else:
-            return 0
+        return succ
 
 
-def run_mp(full_file: pathlib.Path, at=None):
+def run_mp(full_file: pathlib.Path, at=None, weight_channels=False):
 
     if not at:
         at = AudioTrack()
     duration = StructDuration()
 
     if at.open(full_file):
-        dr14, dB_peak, dB_rms = compute_dr14(at.Y, at.Fs, duration)
+        dr14, dB_peak, dB_rms = compute_dr14(at.Y, at.Fs, duration, weight_channels)
         sha1 = sha1_track_v1(at.Y, at.get_file_ext_code())
 
         print_msg(full_file.name + ": \t DR " + str(int(dr14)))
@@ -207,6 +222,8 @@ def run_mp(full_file: pathlib.Path, at=None):
             'dB_peak': dB_peak,
             'dB_rms': dB_rms,
             'duration': duration.to_str(),
+            'duration_sec': at.time(),
+            'channels': at.channels,
             'sha1': sha1,
             'fail': False,
         }
@@ -218,14 +235,14 @@ def run_mp(full_file: pathlib.Path, at=None):
         }
 
 
-def run_mp_cue(job):
+def run_mp_cue(job, weight_channels=False):
     full_file, start, end, virtual_name = job
 
     at = AudioTrack()
     duration = StructDuration()
 
     if at.open(full_file, start=start, end=end):
-        dr14, dB_peak, dB_rms = compute_dr14(at.Y, at.Fs, duration)
+        dr14, dB_peak, dB_rms = compute_dr14(at.Y, at.Fs, duration, weight_channels)
         sha1 = sha1_track_v1(at.Y, at.get_file_ext_code())
 
         # printed by the caller, once all tracks are back, so the console
@@ -237,6 +254,7 @@ def run_mp_cue(job):
             'dB_rms': dB_rms,
             'duration': duration.to_str(),
             'duration_sec': at.time(),
+            'channels': at.channels,
             'sha1': sha1,
             'fail': False,
         }

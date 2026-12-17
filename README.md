@@ -30,6 +30,13 @@ dr14meter --help                  # all options
 
 A folder with a single audio file and a `.cue` sheet is measured per track, as the cue sheet describes.
 
+Two unofficial options change how values are combined; the reports then say "Weighted DR value"
+instead of "Official DR value":
+
+- `--weight_album_by_length`: each track's DR counts by the track's length in the album DR.
+- `--weight_channels_by_loudness`: in a track with more than two channels, each channel's DR counts
+  by the channel's power in its loudest blocks, so a quiet or empty channel counts less.
+
 The text report filename prefix is saved in `~/.config/dr14meter/dr14.cfg`
 (or `$XDG_CONFIG_HOME/dr14meter/dr14.cfg` when `XDG_CONFIG_HOME` is an absolute path).
 After the first run, add this section to omit the default `dr14-` prefix:

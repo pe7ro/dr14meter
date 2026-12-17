@@ -65,3 +65,27 @@ def test_rms_is_exact_on_long_tracks():
     dr, peak, rms = compute_dr14(y, RATE)
     exact = 20 * math.log10(math.sqrt(2 * numpy.mean(y.astype(numpy.float64) ** 2)))
     assert rms == pytest.approx(exact, abs=1e-6)
+
+
+def test_weight_channels_by_loudness():
+    # three loud channels (DR 4) and three quiet ones (DR 18): the weights are the channels'
+    # power in their loudest blocks, 0.25 and 0.01
+    y = numpy.concatenate([spiky_sine(0.5, 3), spiky_sine(0.1, 3)], axis=1)
+    assert compute_dr14(y, RATE)[0] == round((3 * 4.08 + 3 * 18.06) / 6)  # 11
+    assert compute_dr14(y, RATE, weight_channels=True)[0] == 5  # (3*4.08*0.25 + 3*18.06*0.01) / 0.78
+    # stereo stays official
+    stereo = numpy.concatenate([spiky_sine(0.5, 1), spiky_sine(0.1, 1)], axis=1)
+    assert compute_dr14(stereo, RATE, weight_channels=True)[0] == compute_dr14(stereo, RATE)[0]
+
+
+@pytest.mark.parametrize('weight_album, expected, label', [
+    (False, 11, 'Official DR value'),  # round((18 + 4) / 2)
+    (True, 15, 'Weighted DR value'),   # round((18 * 40 + 4 * 10) / 50) = round(15.2)
+])
+def test_weight_album_by_length(tmp_path, weight_album, expected, label):
+    write_wav(tmp_path / '01 long.wav', spiky_sine(0.1, seconds=40))
+    write_wav(tmp_path / '02 short.wav', spiky_sine(0.5, seconds=10))
+    dr = DynamicRangeMeter(weight_album=weight_album)
+    assert dr.scan_mp(tmp_path, 2) == 2
+    assert sorted(x['dr14'] for x in dr.res_list) == [4, 18]
+    assert dr.dr14 == expected and dr.dr_label() == label

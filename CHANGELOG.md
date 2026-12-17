@@ -22,6 +22,8 @@ Notable changes in each release. Versions up to 1.0.16 were released as
   because of float32 rounding. DR values are unchanged.
 - DR is never negative: a channel whose loudest blocks' RMS (scaled by √2) exceeds its peak, as
   in heavily clipped audio, now counts as DR 0, and a track or album can't show `DR-3`.
+- New unofficial options `--weight_album_by_length` and `--weight_channels_by_loudness`; with
+  them the reports say "Weighted DR value".
 - A track whose last block is a single sample no longer fails.
 
 ## 1.2.0 — 2026-12-17

@@ -152,6 +152,17 @@ def parse_args():
                         dest="files_list",
                         help="Reads a list of files and computes the DR of each file; if no files are specified, it reads from STDIN")
 
+    parser.add_argument("--weight_album_by_length",
+                        action="store_true",
+                        dest="weight_album",
+                        help="Unofficial: weight each track's DR by its length in the album DR")
+
+    parser.add_argument("--weight_channels_by_loudness",
+                        action="store_true",
+                        dest="weight_channels",
+                        help="Unofficial: for tracks with more than two channels, weight each channel's DR "
+                             "by the channel's power in its loudest blocks, so quiet channels count less")
+
     parser.add_argument("--quiet",
                         action="store_true",
                         dest="quiet",

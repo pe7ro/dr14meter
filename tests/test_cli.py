@@ -118,3 +118,12 @@ def test_analysis_options(tmp_path, option):
     track = write_wav(tmp_path / 'mono.wav', spiky_sine(0.1, channels=1, seconds=10))
     r = run_cli(option, track)
     assert r.returncode == 0 and 'Traceback' not in r.stderr, r.stderr
+
+
+def test_weighted_options_mark_the_report(tmp_path):
+    write_wav(tmp_path / '01 long.wav', spiky_sine(0.1, seconds=40))
+    write_wav(tmp_path / '02 short.wav', spiky_sine(0.5, seconds=10))
+    r = run_cli('--weight_album_by_length', tmp_path)
+    assert r.returncode == 0, r.stderr
+    text = (tmp_path / 'dr14-DR15.txt').read_text()
+    assert 'Weighted DR value:  DR15' in text and 'Official' not in text

@@ -67,11 +67,13 @@ says. It stays the default, so values remain comparable. Quiet channels skew it:
 channel counts as DR0 and pulls the mean down, a near-silent one can have a very high DR and
 push it up. Details: [Multichannel DR](https://github.com/pe7ro/dr14meter/wiki/Multichannel-DR).
 
+`--weight_channels_by_loudness` weights each channel's DR by the channel's power in its
+loudest blocks instead (unofficial; the reports then say "Weighted DR value").
+
 Later:
 
 - per-channel DR and RMS in the extended report
 - a notice when a channel is silent or near-silent, since it skews the mean
-- a weighted value, only behind a flag and with its formula written down
 
 ### Automated tests
 

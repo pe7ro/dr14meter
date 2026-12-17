@@ -212,7 +212,7 @@ def main():
         return 0
 
     if options.scan_file:
-        dr = DynamicRangeMeter()
+        dr = DynamicRangeMeter(options.weight_album, options.weight_channels)
 
         dr.write_to_local_db(db_is_enabled())
 
@@ -221,7 +221,7 @@ def main():
         if r == 1:
             print_out("")
             print_out(dr.res_list[0]['file_name'] + " :")
-            print_out(f"DR      = {dr.res_list[0]['dr14']}")
+            print_out(f"DR      = {dr.res_list[0]['dr14']}" + (" (weighted)" if dr.weighted else ""))
             print_out(f"Peak dB = {dr.res_list[0]['dB_peak']:.2f}")
             print_out(f"Rms dB  = {dr.res_list[0]['dB_rms']:.2f}")
             return 0

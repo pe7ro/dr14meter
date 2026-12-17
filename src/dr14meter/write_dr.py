@@ -158,7 +158,7 @@ class WriteDr:
         tm.append_separator_line()
 
         tm.add_title("Number of files:    " + str(len(drm.res_list)))
-        tm.add_title("Official DR value:  DR%d" % int(drm.dr14))
+        tm.add_title("%s:  DR%d" % (drm.dr_label(), int(drm.dr14)))
 
         tm.append_empty_line()
         tm.add_title(dr14.get_name_version())
@@ -269,7 +269,7 @@ class WriteDrExtended(WriteDr):
         tm.append_separator_line()
 
         tm.add_title(" Number of files:    " + str(len(drm.res_list)))
-        tm.add_title(f" Official DR value:  DR{int(drm.dr14)}")
+        tm.add_title(f" {drm.dr_label()}:  DR{int(drm.dr14)}")
 
         tm.append_empty_line()
 

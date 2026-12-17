@@ -48,7 +48,7 @@ def scan_files_list(input_file, options, out_dir):
     for line in fileinput.input(input_file):
         files_list.append(os.path.abspath(line.rstrip()))
 
-    dr = DynamicRangeMeter()
+    dr = DynamicRangeMeter(options.weight_album, options.weight_channels)
     dr.write_to_local_db(config.db_is_enabled())
 
     cpu = 1 if options.disable_multithread else get_thread_cnt()
@@ -85,7 +85,7 @@ def scan_dir_list(subdirlist, options, out_dir):
             if len(x) > 0:
                 print_msg(f'# Skipping "{cur_dir}", because {[a.name for a in x]} found.')
                 continue
-        dr = DynamicRangeMeter()
+        dr = DynamicRangeMeter(options.weight_album, options.weight_channels)
         dr.write_to_local_db(config.db_is_enabled())
 
         print_msg(f"> Scan Dir: {cur_dir} \n")
