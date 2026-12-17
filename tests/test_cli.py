@@ -26,6 +26,25 @@ def test_missing_path_exit_code(tmp_path):
     assert run_cli(tmp_path / 'missing').returncode == 1
 
 
+
+@pytest.mark.parametrize(('db_exists', 'query', 'message'), [
+    (False, 'top', 'Error: The local database does not exist. Enable it with: dr14meter --enable_database'),
+    (True, 'bogus', "Error: -q: invalid query 'bogus'. Type dr14meter -q for the list of queries."),
+])
+def test_query_errors(tmp_path, monkeypatch, db_exists, query, message):
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    (tmp_path / 'dr14meter').mkdir()
+    db = tmp_path / 'dr14.db'
+    if db_exists:
+        db.touch()
+    (tmp_path / 'dr14meter' / 'dr14.cfg').write_text(
+        f'[database]\nenabled = False\npath = {db}\ncollection_dir = /\n')
+    r = run_cli('-q', query)
+    assert message in r.stderr
+    # it printed "Error: Error:" and the repr of the get_exe_name function
+    assert 'Error: Error' not in r.stderr and '<function' not in r.stderr
+
+
 @pytest.mark.parametrize('quiet', [False, True])
 def test_report_write_failure(tmp_path, wav_album, quiet):
     album = tmp_path / 'album'

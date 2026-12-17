@@ -128,8 +128,7 @@ def parse_database_related(options):
     if options.query is not None:
 
         if not database_exists():
-            print_err("Error: The database does not exist")
-            print_err(f"Error: type {get_exe_name} -q for more info.")
+            print_err(f"The local database does not exist. Enable it with: {get_exe_name()} --enable_database")
             return True
 
         if len(options.query) == 0:
@@ -140,8 +139,7 @@ def parse_database_related(options):
                                     "worst", "worst_alb", "top_art",
                                     "hist", "evol", "codec"]:
 
-            print_err("Error: -q invalid parameter .")
-            print_err(f"Error: type {get_exe_name} -q for more info.")
+            print_err(f"-q: invalid query '{options.query[0]}'. Type {get_exe_name()} -q for the list of queries.")
             return True
 
         table_code = database_exec_query(options)

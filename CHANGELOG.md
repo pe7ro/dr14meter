@@ -25,6 +25,8 @@ tagged on GitHub.
   error during a write left a lock held so later writes hung. Connections are now closed.
 - Fixed the notice for a folder without write permission: it named the temp dir instead of
   the folder.
+- Fixed the `-q` error messages: they printed "Error: Error:" and a Python function's repr
+  instead of the command name. Without a database, `-q` now points to `--enable_database`.
 - `--plot_track` and `--spectrogram` no longer use the deprecated `pylab` module.
 - Added automated tests (`python -m pytest`, see `INSTALL.md`).
 - README: short installation, usage and license sections.
