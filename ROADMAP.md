@@ -115,6 +115,7 @@ Bugs in the current `master`.
 | Report files use the locale encoding; non-ASCII titles may fail on Windows ("Could not write the report") | `dynamic_range_meter.py` `fwrite_dr` |
 | `ExtendedTextTable`: the title-padding condition is inverted, so separator lines grow with every title (`--query` output) | `table.py` `ExtendedTextTable._update_col_sz` |
 | `ExtendedTextTable` `col_cnt` setter: typo `self.col_sz` and swapped branches; more than 5 columns raises AttributeError (`--query`) | `table.py` `ExtendedTextTable.set_col_cnt` |
+| `--tag` and the local database store a weighted DR (`--weight_album_by_length`, `--weight_channels_by_loudness`) like an official one, without saying it was weighted | `tagger.py`, `write_dr.py` |
 | `--tag`: `.wav`, `.ac3` and `.wma` raise an exception that aborts the run; `.wv`, `.dsf`, `.dff` and `.oga` aren't supported | `tagger.py` |
 | `--compress` writes its result next to the input file, not into the temp directory as intended (the absolute input path wins the path join) | `audio_analysis.py` `AudioCompressor.virt_compute` |
 | The config directory is created with `os.mkdir`, which fails if `$XDG_CONFIG_HOME` (or `~/.config`) doesn't exist yet | `dr14_config.py` `get_config_directory` |
