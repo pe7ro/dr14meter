@@ -122,3 +122,4 @@ Bugs in the current `master`.
 | `--compress` writes its result next to the input file, not into the temp directory as intended (the absolute input path wins the path join) | `audio_analysis.py` `AudioCompressor.virt_compute` |
 | The config directory is created with `os.mkdir`, which fails if `$XDG_CONFIG_HOME` (or `~/.config`) doesn't exist yet | `dr14_config.py` `get_config_directory` |
 | `--hist`, `--compress` and the other analysis options crash if ffprobe is missing or can't read the file (only needed for the track title) | `audio_analysis.py` `AudioAnalysis.compute_track` |
+| The last block of a track leaves out the track's last sample. A track whose length is a multiple of the block length, or one sample more, gets an empty last block that still counts towards the loudest 20 %. Both change a result only in rare cases | `compute_dr14.py` `compute_dr` |
