@@ -18,6 +18,9 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 
+import collections
+import concurrent.futures
+import itertools
 import multiprocessing
 import os
 import re
@@ -79,33 +82,58 @@ def scan_dir_list(subdirlist, options, out_dir):
     write_failed = False
     r = 0
 
-    for cur_dir in subdirlist:
-        print_msg("\n------------------------------------------------------------ ")
+    cpu = 1 if options.disable_multithread else get_thread_cnt()
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=cpu)
+
+    def queue(cur_dir):
+        """The folder's skip message, or its DynamicRangeMeter and its tracks queued in pool."""
         if options.skip:
             x = find_report_files(cur_dir, options.report_prefix)
             if len(x) > 0:
-                print_msg(f'# Skipping "{cur_dir}", because {[a.name for a in x]} found.')
-                continue
+                return cur_dir, f'# Skipping "{cur_dir}", because {[a.name for a in x]} found.', None, None
         dr = DynamicRangeMeter(options.weight_album, options.weight_channels, options.include_video)
         dr.write_to_local_db(config.db_is_enabled())
+        return cur_dir, None, dr, dr.queue_scan(pool, cur_dir)
 
-        print_msg(f"> Scan Dir: {cur_dir} \n")
+    # One pool for all folders: the next folders' tracks are queued while the current folder
+    # finishes, a worker's worth ahead, so no thread waits at the end of a folder.
+    upcoming = iter(subdirlist)
+    queued = collections.deque()
+    try:
+        while True:
+            while not queued or sum(q[3].jobs for q in itertools.islice(queued, 1, None) if q[3]) < cpu:
+                cur_dir = next(upcoming, None)
+                if cur_dir is None:
+                    break
+                queued.append(queue(cur_dir))
+            if not queued:
+                break
+            cur_dir, skip_message, dr, scan = queued.popleft()
 
-        cpu = 1 if options.disable_multithread else get_thread_cnt()
-        r = dr.scan_mp(cur_dir, cpu)
+            print_msg("\n------------------------------------------------------------ ")
+            if skip_message:
+                print_msg(skip_message)
+                continue
 
-        if options.tag:
-            from dr14meter.tagger import Tagger
-            tagger = Tagger()
-            tagger.write_dr_tags(dr)
+            print_msg(f"> Scan Dir: {cur_dir} \n")
 
-        if r < 1:
-            continue
-        else:
-            success = True
+            r = scan.finish()
 
-        if not write_results(dr, options, out_dir, cur_dir):
-            write_failed = True
+            if options.tag:
+                from dr14meter.tagger import Tagger
+                tagger = Tagger()
+                tagger.write_dr_tags(dr)
+
+            if r < 1:
+                continue
+            else:
+                success = True
+
+            if not write_results(dr, options, out_dir, cur_dir):
+                write_failed = True
+    finally:
+        # on Ctrl-C, don't wait for the queued tracks
+        pool.shutdown(cancel_futures=True)
 
     clock = time.time() - a
 

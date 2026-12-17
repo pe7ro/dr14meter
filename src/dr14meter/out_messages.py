@@ -21,6 +21,8 @@ import sys
 import os
 import logging
 import codecs
+import contextlib
+import threading
 
 message_file = sys.stderr
 out_file = sys.stdout
@@ -28,6 +30,9 @@ err_file = sys.stderr
 mode = "verbose"
 
 logger = logging.getLogger('dr14log')
+
+# per thread: a list that collects print_msg() lines instead of printing them, see captured_msgs()
+_capture = threading.local()
 
 
 def init_log(level=logging.DEBUG):
@@ -57,12 +62,28 @@ def dr14_log_info(message):
 
 def print_msg(string):
     global message_file
+    lines = getattr(_capture, 'lines', None)
+    if lines is not None:
+        lines.append(string)
+        return
     message_file.write(f"{string}\n")
 
 
 def flush_msg():
     global message_file
-    message_file.flush()
+    if getattr(_capture, 'lines', None) is None:
+        message_file.flush()
+
+
+@contextlib.contextmanager
+def captured_msgs():
+    """Collect this thread's print_msg() lines in the list it yields instead of printing them,
+    so that a worker's messages can be printed later, in order."""
+    _capture.lines = lines = []
+    try:
+        yield lines
+    finally:
+        _capture.lines = None
 
 
 def print_err(string):

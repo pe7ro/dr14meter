@@ -17,7 +17,6 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 import concurrent.futures
-import functools
 import os
 import pathlib
 
@@ -29,7 +28,7 @@ from dr14meter.audio_math import sha1_track_v1
 from dr14meter.cue_sheet import CueSheet, CueParseError
 from dr14meter.dr14_config import get_collection_dir
 from dr14meter.dr14_global import min_dr
-from dr14meter.out_messages import print_err, print_msg, print_out, flush_msg
+from dr14meter.out_messages import captured_msgs, print_err, print_msg, print_out, flush_msg
 
 
 class DynamicRangeMeter:
@@ -115,19 +114,28 @@ class DynamicRangeMeter:
 
 
     def scan_mp(self, dir_name=None, thread_cnt=None, files_list=None):
+        """Measure the tracks of the folder dir_name (or of its cue album), or the files of
+        files_list, with thread_cnt threads, and the album DR; return the number of tracks
+        measured, or -1 if dir_name is not a folder."""
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, thread_cnt or 1)) as pool:
+            return self.queue_scan(pool, dir_name, files_list).finish()
 
+    def queue_scan(self, pool, dir_name=None, files_list=None):
+        """scan_mp() in two steps: queue the tracks in pool, a ThreadPoolExecutor, and return a
+        QueuedScan whose finish() does the rest. Nothing is printed until finish(), so a
+        recursive scan can queue the next folders while it finishes this one."""
         self.dr14 = 0
 
         if not files_list:
             dir_name = pathlib.Path(dir_name)
             if not dir_name.is_dir():
-                return -1
+                return QueuedScan(0, lambda: -1)
 
             cue_files = sorted(p for p in dir_name.glob('*') if p.suffix.lower() == '.cue')
             audio_files = sorted(p for p in dir_name.glob('*') if AudioTrack.is_scanned(p, self.include_video))
 
             if len(cue_files) == 1 and len(audio_files) == 1:
-                return self.scan_cue(dir_name, cue_files[0], audio_files[0], thread_cnt)
+                return self.queue_cue(pool, dir_name, cue_files[0], audio_files[0])
 
             files_list = sorted(dir_name.glob('*'))
             self.dir_name = str(dir_name)
@@ -135,28 +143,26 @@ class DynamicRangeMeter:
             files_list = sorted(pathlib.Path(x) for x in files_list)
 
         job_queue = [x for x in files_list if AudioTrack.is_scanned(x, self.include_video)]
+        # #6 DR14 Report File Missing Tracks That Appear in Console Output: threads, not processes
+        futures = [pool.submit(with_captured_msgs, self.probe_and_measure, x) for x in job_queue]
 
-        if thread_cnt and thread_cnt > 1:
-            # #6 DR14 Report File Missing Tracks That Appear in Console Output
-            # with concurrent.futures.ProcessPoolExecutor(max_workers=thread_cnt) as executor:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=thread_cnt) as executor:
-                results = list(executor.map(self.probe_and_measure, job_queue))
-        else:
-            results = [self.probe_and_measure(x) for x in job_queue]
+        def finish():
+            results = []
+            for future in futures:
+                res, lines = future.result()
+                for line in lines:
+                    print_msg(line)
+                flush_msg()
+                results.append(res)
 
-        # #6 DR14 Report File Missing Tracks That Appear in Console Output
-        if len(results) != len(job_queue):
-            print_msg(f'Some results were lost: {len(results)} != {len(job_queue)}')
+            self.res_list = [x for x in results if not x['fail']]
+            succ = self.compute_album_dr()
 
-        self.res_list = [x for x in results if not x['fail']]
-        # self.res_list = sorted(self.res_list, key=lambda res: res['file_name'])
+            self.meta_data.read_dir_metadata([(path, res.pop('probe')) for path, res in zip(job_queue, results)
+                                              if not res.get('skipped')])
+            return succ
 
-        succ = self.compute_album_dr()
-
-        self.meta_data.read_dir_metadata([(path, res.pop('probe')) for path, res in zip(job_queue, results)
-                                          if not res.get('skipped')])
-
-        return succ
+        return QueuedScan(len(futures), finish)
 
     def probe_and_measure(self, path: pathlib.Path):
         """run_mp() for a file of a folder scan or files list, after reading its tags with
@@ -170,9 +176,9 @@ class DynamicRangeMeter:
         res['probe'] = probe
         return res
 
-    def scan_cue(self, dir_name, cue_path: pathlib.Path, audio_path: pathlib.Path, thread_cnt=None):
-        """Split a single audio file into tracks according to a cue sheet and
-        compute the DR of each track, instead of scanning one file per track."""
+    def queue_cue(self, pool, dir_name, cue_path: pathlib.Path, audio_path: pathlib.Path):
+        """queue_scan() for a folder with a single audio file and a cue sheet: each track of the
+        cue sheet is cut from the file and measured."""
 
         self.dr14 = 0
         self.dir_name = str(dir_name)
@@ -180,41 +186,65 @@ class DynamicRangeMeter:
         try:
             cue = CueSheet(cue_path)
         except CueParseError as e:
-            print_msg(f"- fail - invalid cue sheet [{cue_path.name}]: {e}")
-            return 0
+            message = f"- fail - invalid cue sheet [{cue_path.name}]: {e}"
+
+            def fail():
+                print_msg(message)
+                return 0
+            return QueuedScan(0, fail)
 
         jobs = []
         for tr, start, end in cue.track_ranges():
             virtual_name = f"{tr['track_nr']:02d} - {tr['title'] or audio_path.stem}"
             jobs.append((audio_path, start, end, virtual_name))
 
-        print_msg(f"> Scan Cue: {cue_path.name}  ({audio_path.name}, {len(jobs)} tracks) \n")
+        futures = [pool.submit(with_captured_msgs, run_mp_cue, j, weight_channels=self.weight_channels)
+                   for j in jobs]
 
-        if thread_cnt and thread_cnt > 1:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=thread_cnt) as executor:
-                results = list(executor.map(functools.partial(run_mp_cue, weight_channels=self.weight_channels),
-                                            jobs))
-        else:
-            results = [run_mp_cue(j, weight_channels=self.weight_channels) for j in jobs]
+        def finish():
+            print_msg(f"> Scan Cue: {cue_path.name}  ({audio_path.name}, {len(jobs)} tracks) \n")
 
-        # tracks finish in whatever order their thread completes; print them
-        # back out in track order, aligned to this album's longest title
-        name_width = max((len(x['file_name']) for x in results if not x['fail']), default=0)
-        for x in results:
-            if x['fail']:
-                print_msg(f"- fail - {x['file_name']}")
-            else:
-                print_msg(f"{x['file_name']:<{name_width}s}   DR {int(x['dr14'])}")
-        flush_msg()
+            results = []
+            for future in futures:
+                res, lines = future.result()
+                for line in lines:
+                    print_msg(line)
+                results.append(res)
 
-        self.res_list = [x for x in results if not x['fail']]
+            # the tracks, in track order, aligned to this album's longest title
+            name_width = max((len(x['file_name']) for x in results if not x['fail']), default=0)
+            for x in results:
+                if x['fail']:
+                    print_msg(f"- fail - {x['file_name']}")
+                else:
+                    print_msg(f"{x['file_name']:<{name_width}s}   DR {int(x['dr14'])}")
+            flush_msg()
 
-        succ = self.compute_album_dr()
+            self.res_list = [x for x in results if not x['fail']]
 
-        durations_sec = {x['file_name']: x.get('duration_sec') for x in self.res_list}
-        self.meta_data.scan_cue_metadata(cue, audio_path, [j[3] for j in jobs], durations_sec)
+            succ = self.compute_album_dr()
 
-        return succ
+            durations_sec = {x['file_name']: x.get('duration_sec') for x in self.res_list}
+            self.meta_data.scan_cue_metadata(cue, audio_path, [j[3] for j in jobs], durations_sec)
+
+            return succ
+
+        return QueuedScan(len(futures), finish)
+
+
+class QueuedScan:
+    """The tracks of a scan, queued in a pool: jobs is their number, finish() waits for them,
+    prints their messages in order and returns what scan_mp() returns."""
+
+    def __init__(self, jobs, finish):
+        self.jobs = jobs
+        self.finish = finish
+
+
+def with_captured_msgs(fn, *args, **kwargs):
+    """fn(*args, **kwargs) and the lines it printed with print_msg(), which aren't printed."""
+    with captured_msgs() as lines:
+        return fn(*args, **kwargs), lines
 
 
 def run_mp(full_file: pathlib.Path, at=None, weight_channels=False):

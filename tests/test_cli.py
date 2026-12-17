@@ -127,3 +127,30 @@ def test_weighted_options_mark_the_report(tmp_path):
     assert r.returncode == 0, r.stderr
     text = (tmp_path / 'dr14-DR15.txt').read_text()
     assert 'Weighted DR value:  DR15' in text and 'Official' not in text
+
+
+def test_recursive_scan_keeps_each_folders_output_together(tmp_path):
+    # one pool measures all folders, the next folders' tracks while the current one finishes;
+    # each folder's lines still come between its header and its result, in file order
+    folders = {'a': [0.1, 0.5, 0.1], 'b': [0.5], 'c': [], 'd': [0.1, 0.5]}
+    for name, amplitudes in folders.items():
+        (tmp_path / name).mkdir()
+        for i, amplitude in enumerate(amplitudes, 1):
+            write_wav(tmp_path / name / f'{name}{i}.wav', spiky_sine(amplitude))
+    r = run_cli('-r', tmp_path)
+    assert r.returncode == 0, r.stderr
+    lines = r.stderr.splitlines()
+
+    def index(text):
+        return next(i for i, line in enumerate(lines) if text in line)
+
+    expected = {'a': 13, 'b': 4, 'd': 11}  # round((18 + 4 + 18) / 3), 4, round((18 + 4) / 2)
+    # folders come in the order the file system lists them
+    starts = sorted([(index(f'> Scan Dir: {tmp_path / name} '), name) for name in folders])
+    for (start, name), (end, _) in zip(starts, starts[1:] + [(len(lines), None)]):
+        section, amplitudes = lines[start:end], folders[name]
+        tracks = [line.split(':')[0] for line in section if ': \t DR ' in line]
+        assert tracks == [f'{name}{i}.wav' for i in range(1, len(amplitudes) + 1)], section
+        if name in expected:
+            assert f'DR = {expected[name]}' in section, section
+            assert (tmp_path / name / f'dr14-DR{expected[name]}.txt').is_file()
