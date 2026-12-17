@@ -58,6 +58,8 @@ Follow-ups:
 - `--tag` on cue albums does nothing: skip with a notice, or tag the album DR on the image
 - tracks without a `TITLE` show up as `01 - 01 - Album` in the extended report
 - cue sheets embedded in FLAC files
+- `-f album.cue`: measure that cue album and print the result, without a report file (a folder
+  may hold several cue sheets); a path without `-f` stays a folder
 
 ### Multichannel files
 
