@@ -18,14 +18,12 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import collections
-import concurrent.futures
 import pathlib
 import subprocess
 import re
 import hashlib
 import numpy as np
 
-from dr14meter.audio_track import AudioTrack
 from dr14meter.dr14_global import get_ffmpeg_cmd
 
 
@@ -35,6 +33,19 @@ def match_repetitive_title(data_txt):
 
 class UnreadableAudioFileException(Exception):
     pass
+
+
+def has_video_stream(data_txt):
+    """True if probe_file() output lists a video stream that isn't cover art."""
+    if not data_txt:
+        return False
+    text = data_txt.decode('utf-8', errors='replace')
+    for block in re.findall(r'^\[STREAM\]\s*$(.*?)^\[/STREAM\]', text, re.MULTILINE | re.DOTALL):
+        fields = dict(line.strip().partition('=')[::2] for line in block.splitlines() if '=' in line)
+        if (fields.get('codec_type') == 'video' and fields.get('DISPOSITION:attached_pic') != '1'
+                and fields.get('DISPOSITION:timed_thumbnails') != '1'):
+            return True
+    return False
 
 
 class RetrieveMetadata:
@@ -50,22 +61,15 @@ class RetrieveMetadata:
         get_ffmpeg_cmd()
         self.__ffprobe_cmd = "ffprobe"
 
-    def scan_dir_metadata(self, files_path_list, thread_cnt=1):
+    def read_dir_metadata(self, probed_files):
+        """Read the tags of an album's files from (path, probe_file() output) pairs."""
 
         self._album = collections.defaultdict(int)
         self._artist = collections.defaultdict(int)
         self._tracks = {}
         self._disk_nr = []
 
-        files = [p for p in files_path_list if p.suffix in AudioTrack.FORMATS]
-        # ffprobe runs for several files at once; its output is read in the files' order
-        if thread_cnt and thread_cnt > 1:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=thread_cnt) as executor:
-                probes = list(executor.map(self.probe_file, files))
-        else:
-            probes = [self.probe_file(p) for p in files]
-
-        for file_path, data_txt in zip(files, probes):
+        for file_path, data_txt in probed_files:
             try:
                 self.read_file_metadata(file_path, data_txt)
             except UnreadableAudioFileException:

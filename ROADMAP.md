@@ -108,7 +108,6 @@ Bugs in the current `master`.
 |---|---|
 | 8-bit WAV is read as signed and scaled by 2^8+1; 8-bit WAV is unsigned and the scale should be 2^7 | `audio_file_reader.py` `pcm_to_float` |
 | Non-WAV input is always resampled to 44.1 kHz/16-bit, while WAV is read at its native format | `audio_file_reader.py` `get_cmd_options` |
-| Uppercase extensions (`.FLAC`) are skipped | `dynamic_range_meter.py` `scan_mp`, `read_metadata.py` `scan_dir_metadata` |
 | `--skip` may miss reports whose `report_prefix` has non-ASCII letters on HFS+ ("Mac OS Extended") drives: they list names decomposed (NFD), while the config is usually composed (NFC), and the match compares them as they are. The matching was probed with an NFD name on Linux; not tested on HFS+ | `dr14_utils.py` `find_report_files` |
 | `-q` errors (no database, unknown query) exit with 0 | `dr14_main.py` `parse_database_related` |
 | Writing to the local database crashes: `track_unreadable_failure()` calls `.name` on a string | `read_metadata.py`, `write_dr.py` `write_to_local_dr_database` |

@@ -30,6 +30,15 @@ dr14meter --help                  # all options
 
 A folder with a single audio file and a `.cue` sheet is measured per track, as the cue sheet describes.
 
+A scan measures files with these extensions, in any letter case: `.flac`, `.wav`, `.aif`, `.aiff`,
+`.aifc`, `.w64`, `.caf`, `.wv`, `.ape`, `.tta`, `.tak`, `.dsf`, `.dff`, `.mp3`, `.mp2`, `.ogg`,
+`.oga`, `.opus`, `.spx`, `.m4a`, `.mp4`, `.aac`, `.mka`, `.webm`, `.mpc`, `.ac3` and `.wma`.
+A file with a video stream is skipped with a notice (cover art doesn't count), and video
+containers (`.mkv`, `.mov`, `.avi`, `.m4v`, `.wmv`, `.mpg`, `.mpeg`, `.m2ts`, `.mts`, `.vob`,
+`.ogv`, `.flv`, `.3gp`) are left out. `--include_video` measures the audio of video files too;
+of several audio streams, ffmpeg takes the one with the most channels. Files named explicitly,
+with `-f` or in a `--files_list`, are measured either way.
+
 Two unofficial options change how values are combined; the reports then say "Weighted DR value"
 instead of "Official DR value":
 
@@ -58,6 +67,13 @@ characters or any of `/ \ : * ? " < > |`, which Windows, exFAT drives and SMB sh
 forbid in file names.
 `--skip` recognizes reports using the configured prefix as well as legacy `dr14*.txt`
 reports. Changing the prefix does not rename or delete existing reports.
+
+To measure video files in every scan without `--include_video`, add this to the same file:
+
+```ini
+[input]
+include_video = yes
+```
 
 ### License ###
 

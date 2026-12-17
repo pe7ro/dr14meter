@@ -26,6 +26,14 @@ Notable changes in each release. Versions up to 1.0.16 were released as
 - New unofficial options `--weight_album_by_length` and `--weight_channels_by_loudness`; with
   them the reports say "Weighted DR value".
 - A track whose last block is a single sample no longer fails.
+- More file types: AIFF (`.aif`, `.aiff`, `.aifc`), `.aac`, `.mka`, `.webm`, `.caf`, `.w64`,
+  `.mp2`, `.tta`, `.mpc`, `.spx` and `.tak`. Extensions match in any letter case; files such as
+  `.FLAC` were skipped.
+- A folder scan skips files with a video stream, with a notice; cover art doesn't count. So an
+  `.mp4` music video in a scanned folder, measured until now, is skipped by default.
+  `--include_video`, or `[input] include_video = yes` in `dr14.cfg`, measures the audio of
+  video files, including video containers such as `.mkv`, `.mov` and `.avi`. Files named
+  explicitly, with `-f` or in a `--files_list`, are always measured.
 
 ## 1.2.0 — 2026-12-17
 

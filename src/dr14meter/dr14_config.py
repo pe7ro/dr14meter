@@ -75,6 +75,9 @@ def write_default_cfg(cfg_file):
     config.add_section('output')
     config.set('output', 'report_prefix', DEFAULT_REPORT_PREFIX)
 
+    config.add_section('input')
+    config.set('input', 'include_video', 'no')
+
     with open(cfg_file, 'w') as configfile:
         config.write(configfile)
 
@@ -131,6 +134,20 @@ def get_report_prefix():
         return parse_report_prefix(value)
     except ValueError as exc:
         raise ValueError(f'[output] report_prefix in {cfg_file}: {exc}') from None
+
+
+def get_include_video():
+    """[input] include_video: whether folder scans measure the audio of video files."""
+    cfg_file = get_config_file()
+    config = ConfigParser.ConfigParser()
+    config.read(cfg_file)
+    try:
+        # older configs have no input section
+        return config.getboolean('input', 'include_video', fallback=False)
+    except ValueError:
+        value = config.get('input', 'include_video', raw=True)
+        raise ValueError(f'[input] include_video in {cfg_file}: {value!r} is not a yes/no value. '
+                         f'Set it to yes or no.') from None
 
 
 def parse_report_prefix(value):

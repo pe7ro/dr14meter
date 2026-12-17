@@ -25,9 +25,24 @@ from dr14meter.audio_file_reader import WavFileReader, AudioFileReader
 class AudioTrack:
 
     # Attention!!! do not modify the order of this list!!!!
-    # It is used for computing the sha1 of the track
+    # It is used for computing the sha1 of the track. New extensions go at the end.
     FORMATS = ['.flac', '.mp3', '.ogg', '.opus', '.mp4',
-               '.m4a', '.wav', '.wv', '.ape', '.ac3', '.wma', '.dsf', '.dff', '.oga']
+               '.m4a', '.wav', '.wv', '.ape', '.ac3', '.wma', '.dsf', '.dff', '.oga',
+               '.aac', '.mka', '.webm', '.aif', '.aiff', '.aifc', '.caf', '.w64', '.mp2', '.tta',
+               '.mpc', '.spx', '.tak',
+               '.mkv', '.mov', '.avi', '.m4v', '.wmv', '.mpg', '.mpeg', '.m2ts', '.mts', '.vob',
+               '.ogv', '.flv', '.3gp']
+
+    # Video containers: a folder scan takes them only with include_video. Files with other
+    # extensions that turn out to hold a video (.mp4, .webm) are skipped after probing them.
+    VIDEO_FORMATS = frozenset(['.mkv', '.mov', '.avi', '.m4v', '.wmv', '.mpg', '.mpeg', '.m2ts',
+                               '.mts', '.vob', '.ogv', '.flv', '.3gp'])
+
+    @staticmethod
+    def is_scanned(path, include_video=False):
+        """True if a folder scan or a files list measures the file, judged by its extension."""
+        ext = pathlib.Path(path).suffix.lower()
+        return ext in AudioTrack.FORMATS and (include_video or ext not in AudioTrack.VIDEO_FORMATS)
 
     def __init__(self):
         self.Y = numpy.array([])

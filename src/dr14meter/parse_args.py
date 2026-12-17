@@ -163,6 +163,14 @@ def parse_args():
                         help="Unofficial: for tracks with more than two channels, weight each channel's DR "
                              "by the channel's power in its loudest blocks, so quiet channels count less")
 
+    parser.add_argument("--include_video",
+                        action="store_true",
+                        dest="include_video",
+                        help="Also measure the audio of video files (.mkv, .mov, .avi, ..., and .mp4 or .webm "
+                             "files with a video stream), which folder scans skip by default (-f and --files_list "
+                             "measure them); "
+                             "[input] include_video in dr14.cfg sets the default")
+
     parser.add_argument("--quiet",
                         action="store_true",
                         dest="quiet",

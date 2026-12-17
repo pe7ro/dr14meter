@@ -23,7 +23,7 @@ import pathlib
 
 from dr14meter.compute_dr14 import compute_dr14
 from dr14meter.audio_track import AudioTrack, StructDuration
-from dr14meter.read_metadata import RetrieveMetadata
+from dr14meter.read_metadata import RetrieveMetadata, has_video_stream
 from dr14meter.write_dr import WriteDr, WriteDrExtended
 from dr14meter.audio_math import sha1_track_v1
 from dr14meter.cue_sheet import CueSheet, CueParseError
@@ -34,7 +34,7 @@ from dr14meter.out_messages import print_err, print_msg, print_out, flush_msg
 
 class DynamicRangeMeter:
 
-    def __init__(self, weight_album=False, weight_channels=False):
+    def __init__(self, weight_album=False, weight_channels=False, include_video=False):
         self.res_list = []
         self.dir_name = ''
         self.dr14 = 0
@@ -42,6 +42,8 @@ class DynamicRangeMeter:
         # more than two channels weighted by the channels' loudness
         self.weight_album = weight_album
         self.weight_channels = weight_channels
+        # measure the audio of video files too (.mkv, .mp4 with a video stream, ...)
+        self.include_video = include_video
         # True when a weighting changed something, so the reports don't call the value official
         self.weighted = False
         self.meta_data = RetrieveMetadata()
@@ -122,7 +124,7 @@ class DynamicRangeMeter:
                 return -1
 
             cue_files = sorted(p for p in dir_name.glob('*') if p.suffix.lower() == '.cue')
-            audio_files = sorted(p for p in dir_name.glob('*') if p.suffix in AudioTrack.FORMATS)
+            audio_files = sorted(p for p in dir_name.glob('*') if AudioTrack.is_scanned(p, self.include_video))
 
             if len(cue_files) == 1 and len(audio_files) == 1:
                 return self.scan_cue(dir_name, cue_files[0], audio_files[0], thread_cnt)
@@ -132,16 +134,15 @@ class DynamicRangeMeter:
         else:
             files_list = sorted(pathlib.Path(x) for x in files_list)
 
-        job_queue = [x for x in files_list if x.suffix in AudioTrack.FORMATS]
+        job_queue = [x for x in files_list if AudioTrack.is_scanned(x, self.include_video)]
 
-        if thread_cnt > 1:
+        if thread_cnt and thread_cnt > 1:
             # #6 DR14 Report File Missing Tracks That Appear in Console Output
             # with concurrent.futures.ProcessPoolExecutor(max_workers=thread_cnt) as executor:
             with concurrent.futures.ThreadPoolExecutor(max_workers=thread_cnt) as executor:
-                results = list(executor.map(functools.partial(run_mp, weight_channels=self.weight_channels),
-                                            job_queue))
+                results = list(executor.map(self.probe_and_measure, job_queue))
         else:
-            results = [run_mp(x, weight_channels=self.weight_channels) for x in job_queue]
+            results = [self.probe_and_measure(x) for x in job_queue]
 
         # #6 DR14 Report File Missing Tracks That Appear in Console Output
         if len(results) != len(job_queue):
@@ -152,9 +153,22 @@ class DynamicRangeMeter:
 
         succ = self.compute_album_dr()
 
-        self.meta_data.scan_dir_metadata(job_queue, thread_cnt)
+        self.meta_data.read_dir_metadata([(path, res.pop('probe')) for path, res in zip(job_queue, results)
+                                          if not res.get('skipped')])
 
         return succ
+
+    def probe_and_measure(self, path: pathlib.Path):
+        """run_mp() for a file of a folder scan or files list, after reading its tags with
+        ffprobe (kept in 'probe'). Without include_video a file with a video stream is skipped."""
+        probe = self.meta_data.probe_file(path)
+        if not self.include_video and has_video_stream(probe):
+            print_msg(f"{path.name}: skipped, it has a video stream (--include_video measures it)")
+            flush_msg()
+            return {'file_name': path.name, 'fail': True, 'skipped': True, 'probe': probe}
+        res = run_mp(path, weight_channels=self.weight_channels)
+        res['probe'] = probe
+        return res
 
     def scan_cue(self, dir_name, cue_path: pathlib.Path, audio_path: pathlib.Path, thread_cnt=None):
         """Split a single audio file into tracks according to a cue sheet and
