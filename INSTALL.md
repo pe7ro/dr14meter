@@ -45,12 +45,37 @@ venv/bin/python3 -m pytest
 Tests that decode FLAC need `ffmpeg` and `ffprobe` in PATH; the plotting tests need
 `matplotlib` (and `scipy` for `--compress`). Missing tools skip those tests.
 
-# Distribution (uploading to pypi)
+# Releasing on PyPI
 
-```bash
-venv/bin/python3 -m pip install --upgrade build
-venv/bin/python3 -m build
-venv/bin/python3 -m pip install --upgrade twine
-venv/bin/python3 -m twine upload --repository testpypi dist/* -u __token__ -p pypi-XXX
-venv/bin/python3 -m twine upload dist/* -u __token__ -p pypi-XXX
-```
+Needs a PyPI API token for the `dr14meter` project and the GitHub SSH key. PyPI never accepts
+a version twice, not even after deleting it: a broken upload needs a new version number.
+
+1. Run the tests, set the version in `pyproject.toml` and the release date in the
+   `CHANGELOG.md` heading, and commit them as `Version X.Y.Z`.
+2. Push and tag (plain tags, like the earlier ones):
+
+   ```bash
+   git push origin master
+   git tag vX.Y.Z && git push origin vX.Y.Z
+   ```
+
+3. Build from a clean export of the tag, so untracked files in the working tree can't get into
+   the package, and check that PyPI will accept it and render the README:
+
+   ```bash
+   venv/bin/python3 -m pip install --upgrade build twine
+   rm -rf tmp/release && mkdir -p tmp/release/src
+   git archive vX.Y.Z | tar -x -C tmp/release/src
+   venv/bin/python3 -m build --outdir tmp/release/dist tmp/release/src
+   venv/bin/python3 -m twine check --strict tmp/release/dist/*
+   ```
+
+4. Upload. twine asks for the token; don't pass it with `-p`, which leaves it in the shell
+   history. To try the upload first, TestPyPI needs its own account and token:
+   `twine upload --repository testpypi ...`.
+
+   ```bash
+   venv/bin/python3 -m twine upload tmp/release/dist/* -u __token__
+   ```
+
+5. Create the GitHub release from the tag, with the version's `CHANGELOG.md` section as notes.
