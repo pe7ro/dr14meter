@@ -46,7 +46,7 @@ Tests that decode FLAC need `ffmpeg` and `ffprobe` in PATH; the plotting tests n
 `matplotlib` (and `scipy` for `--compress`). Missing tools skip those tests.
 
 GitHub Actions runs them on every push and pull request, on Linux with Python 3.9 to 3.15
-and on macOS (`.github/workflows/tests.yml`).
+and on macOS and Windows with 3.15 (`.github/workflows/tests.yml`).
 
 # Releasing on PyPI
 

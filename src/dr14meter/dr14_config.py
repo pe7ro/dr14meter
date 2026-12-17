@@ -52,7 +52,7 @@ def get_config_directory(create=True):
 
 def get_config_file(create=True):
     cfg_dir = get_config_directory()
-    cfg_file = "%s/%s" % (cfg_dir, "dr14.cfg")
+    cfg_file = os.path.join(cfg_dir, "dr14.cfg")
 
     if not os.path.isfile(cfg_file) and create:
         write_default_cfg(cfg_file)
@@ -69,7 +69,7 @@ def write_default_cfg(cfg_file):
     config.add_section('database')
 
     config.set('database', 'enabled', 'False')
-    config.set('database', 'path', get_config_directory() + "/dr14.db")
+    config.set('database', 'path', os.path.join(get_config_directory(), "dr14.db"))
     config.set('database', 'collection_dir', '/')
 
     config.add_section('output')

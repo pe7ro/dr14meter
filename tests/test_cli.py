@@ -73,6 +73,7 @@ def test_write_failure_does_not_stop_recursive_scan(tmp_path, wav_album):
     assert (second / f'dr14-DR{ALBUM_DR}.txt').is_file()
 
 
+@pytest.mark.skipif(os.name == 'nt', reason="chmod doesn't make a folder read-only on Windows")
 @pytest.mark.skipif(hasattr(os, 'geteuid') and os.geteuid() == 0, reason='root can write anywhere')
 def test_unwritable_folder_notice(tmp_path, wav_album, monkeypatch):
     album = tmp_path / 'album'
