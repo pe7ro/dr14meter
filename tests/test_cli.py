@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The dr14meter command end to end."""
 
+import os
 import shutil
 
 import pytest
@@ -23,6 +24,52 @@ def test_report_for_cue_album(tmp_path, wav_image):
 
 def test_missing_path_exit_code(tmp_path):
     assert run_cli(tmp_path / 'missing').returncode == 1
+
+
+@pytest.mark.parametrize('quiet', [False, True])
+def test_report_write_failure(tmp_path, wav_album, quiet):
+    album = tmp_path / 'album'
+    shutil.copytree(wav_album, album)
+    report = album / f'dr14-DR{ALBUM_DR}.txt'
+    report.mkdir()  # a folder in the way: the text report can't be written
+    r = run_cli(*(['--quiet'] if quiet else []), '-t', 'a', album)
+    assert r.returncode == 1, r.stderr
+    # --quiet silences messages, not this error
+    assert f'Could not write the report {report}' in r.stderr
+    assert 'Some reports could not be written' in r.stderr
+    assert 'Success!' not in r.stderr
+    assert (album / 'dr14_bbcode.txt').is_file()
+    if not quiet:
+        written = next(line for line in r.stderr.splitlines() if 'has been written in the files' in line)
+        assert 'dr14_bbcode.txt' in written and report.name not in written
+
+
+def test_write_failure_does_not_stop_recursive_scan(tmp_path, wav_album):
+    first, second = tmp_path / 'a', tmp_path / 'b'
+    shutil.copytree(wav_album, first)
+    shutil.copytree(wav_album, second)
+    (first / f'dr14-DR{ALBUM_DR}.txt').mkdir()
+    r = run_cli('-r', tmp_path)
+    assert r.returncode == 1, r.stderr
+    assert (second / f'dr14-DR{ALBUM_DR}.txt').is_file()
+
+
+@pytest.mark.skipif(hasattr(os, 'geteuid') and os.geteuid() == 0, reason='root can write anywhere')
+def test_unwritable_folder_notice(tmp_path, wav_album, monkeypatch):
+    album = tmp_path / 'album'
+    shutil.copytree(wav_album, album)
+    spill = tmp_path / 'spill'
+    spill.mkdir()
+    monkeypatch.setenv('TMPDIR', str(spill))  # the reports go to the temp dir instead
+    album.chmod(0o555)
+    try:
+        r = run_cli(album)
+    finally:
+        album.chmod(0o755)
+    assert r.returncode == 0, r.stderr
+    # The notice named the temp dir instead of the folder that isn't writable.
+    assert f'write permission for the directory: {album} ' in r.stderr
+    assert (spill / f'dr14-DR{ALBUM_DR}.txt').is_file()
 
 
 @requires_ffmpeg  # the analysis commands read the title with ffprobe (see ROADMAP known issues)

@@ -235,12 +235,15 @@ def main():
         out_dir = path_name
 
     if options.files_list:
-        success, clock, r = scan_files_list(path_name, options, out_dir)
+        success, clock, r, write_failed = scan_files_list(path_name, options, out_dir)
     else:
-        success, clock, r = scan_dir_list(subdirlist, options, out_dir)
+        success, clock, r, write_failed = scan_dir_list(subdirlist, options, out_dir)
 
     if success:
-        print_msg("Success!")
+        if write_failed:
+            print_err("Some reports could not be written, see the errors above.")
+        else:
+            print_msg("Success!")
         print_msg(f"Elapsed time: {clock:2.2f} sec")
     else:
         print_msg("No audio files found\n")
@@ -257,7 +260,7 @@ def main():
         print_msg(" If you want to enable this database execute the command:")
         print_msg(f"  > {get_exe_name()} --enable_database ")
 
-    return 0
+    return 1 if write_failed else 0
 
 
 if __name__ == '__main__':

@@ -28,7 +28,7 @@ from dr14meter.audio_math import sha1_track_v1
 from dr14meter.cue_sheet import CueSheet, CueParseError
 from dr14meter.dr14_config import get_collection_dir
 from dr14meter.dr14_global import min_dr
-from dr14meter.out_messages import print_msg, print_out, flush_msg
+from dr14meter.out_messages import print_err, print_msg, print_out, flush_msg
 
 
 class DynamicRangeMeter:
@@ -78,7 +78,8 @@ class DynamicRangeMeter:
                 f.write(self.table_txt)
             return True
         except Exception as exc:
-            print_msg(f"File opening error [{file_name}]: {exc}")
+            # print_err: --quiet silences print_msg, and a lost report must not go unnoticed.
+            print_err(f"Could not write the report {file_name}: {exc}")
             return False
 
 

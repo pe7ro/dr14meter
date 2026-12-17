@@ -54,11 +54,12 @@ def scan_files_list(input_file, options, out_dir):
     cpu = 1 if options.disable_multithread else get_thread_cnt()
     r = dr.scan_mp(files_list=files_list, thread_cnt=cpu)
 
+    write_failed = False
     if r < 1:
         success = False
     else:
         success = True
-        write_results(dr, options, out_dir, "")
+        write_failed = not write_results(dr, options, out_dir, "")
 
     if options.tag:
         from dr14meter.tagger import Tagger
@@ -67,13 +68,14 @@ def scan_files_list(input_file, options, out_dir):
 
 
     clock = time.time() - a
-    return success, clock, r
+    return success, clock, r, write_failed
 
 
 def scan_dir_list(subdirlist, options, out_dir):
     a = time.time()
 
     success = False
+    write_failed = False
     r = 0
 
     for cur_dir in subdirlist:
@@ -101,11 +103,12 @@ def scan_dir_list(subdirlist, options, out_dir):
         else:
             success = True
 
-        write_results(dr, options, out_dir, cur_dir)
+        if not write_results(dr, options, out_dir, cur_dir):
+            write_failed = True
 
     clock = time.time() - a
 
-    return success, clock, r
+    return success, clock, r, write_failed
 
 
 def find_report_files(directory, prefix):
@@ -122,6 +125,7 @@ def get_thread_cnt():
 
 
 def write_results(dr, options, out_dir, cur_dir):
+    """Write the report files; return False if one of them could not be written."""
     table_format = not options.basic_table
 
     full_out_dir = os.path.join(cur_dir) if out_dir is None else out_dir
@@ -129,10 +133,10 @@ def write_results(dr, options, out_dir, cur_dir):
     print_msg("DR = " + str(dr.dr14))
 
     if not (os.access(full_out_dir, os.W_OK)):
-        full_out_dir = tempfile.gettempdir()
         print_msg("--------------------------------------------------------------- ")
         print_msg("- ATTENTION !")
         print_msg("- You do not have the write permission for the directory: %s " % full_out_dir)
+        full_out_dir = tempfile.gettempdir()
         print_msg("- The result files will be written in the tmp dir: %s " % full_out_dir)
         print_msg("--------------------------------------------------------------- ")
 
@@ -140,7 +144,7 @@ def write_results(dr, options, out_dir, cur_dir):
         dr.fwrite_dr("", TextTable(), table_format, std_out=True)
 
     if options.turn_off_out:
-        return
+        return True
 
     all_tables = False
     if 'a' in options.out_tables:
@@ -154,20 +158,26 @@ def write_results(dr, options, out_dir, cur_dir):
     }
 
     out_list = ""
+    failed = False
 
     dr.write_to_local_database()
 
-    for code in tables_list.keys():
+    for code, (file_name, table) in tables_list.items():
         if code in options.out_tables or all_tables:
-            dr.fwrite_dr(os.path.join(full_out_dir, tables_list[code][0]), tables_list[code][1], table_format,
-                         append=options.append, dr_database=options.dr_database)
-            out_list += " %s " % tables_list[code][0]
+            # fwrite_dr reports the error; list only the files that were written.
+            if dr.fwrite_dr(os.path.join(full_out_dir, file_name), table, table_format,
+                            append=options.append, dr_database=options.dr_database):
+                out_list += " %s " % file_name
+            else:
+                failed = True
 
     print_msg("")
-    print_msg("- The full result has been written in the files: %s" % out_list)
-    print_msg("- located in the directory: ")
-    print_msg(full_out_dir)
-    print_msg("")
+    if out_list:
+        print_msg("- The full result has been written in the files: %s" % out_list)
+        print_msg("- located in the directory: ")
+        print_msg(full_out_dir)
+        print_msg("")
+    return not failed
 
 
 def test_path_validity(path):

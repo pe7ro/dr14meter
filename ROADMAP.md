@@ -103,7 +103,7 @@ Bugs in the current `master`.
 | A file ffmpeg can't decode raises an uncaught error that aborts the whole run, including `-r` | `audio_file_reader.py` `read_audio_file_new` |
 | Writing to the local database crashes: `track_unreadable_failure()` calls `.name` on a string | `read_metadata.py`, `write_dr.py` `write_to_local_dr_database` |
 | The Windows line ending is `\n\r` (reversed), and text mode adds another `\r` | `table.py` `Table.nl` |
-| Report files use the locale encoding; non-ASCII titles may fail on Windows ("File opening error") | `dynamic_range_meter.py` `fwrite_dr` |
+| Report files use the locale encoding; non-ASCII titles may fail on Windows ("Could not write the report") | `dynamic_range_meter.py` `fwrite_dr` |
 | `ExtendedTextTable`: the title-padding condition is inverted, so separator lines grow with every title (`--query` output) | `table.py` `ExtendedTextTable._update_col_sz` |
 | `ExtendedTextTable` `col_cnt` setter: typo `self.col_sz` and swapped branches; more than 5 columns raises AttributeError (`--query`) | `table.py` `ExtendedTextTable.set_col_cnt` |
 | `--tag`: `.wav`, `.ac3` and `.wma` raise an exception that aborts the run; `.wv`, `.dsf`, `.dff` and `.oga` aren't supported | `tagger.py` |
