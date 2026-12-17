@@ -104,6 +104,8 @@ Bugs in the current `master`.
 | Uppercase extensions (`.FLAC`) are skipped | `dynamic_range_meter.py` `scan_mp`, `read_metadata.py` `scan_dir_metadata` |
 | A file ffmpeg can't decode raises an uncaught error that aborts the whole run, including `-r` | `audio_file_reader.py` `read_audio_file_new` |
 | Files with more than two channels, and `.wav` files with a `WAVE_FORMAT_EXTENSIBLE` header, fail on Python 3.9–3.11 ("unknown format: 65534"): `wave` reads that header only from 3.12, and ffmpeg writes it for every layout but mono and stereo | `audio_file_reader.py` `read_wav` |
+| `--skip` may miss reports whose `report_prefix` has non-ASCII letters on HFS+ ("Mac OS Extended") drives: they list names decomposed (NFD), while the config is usually composed (NFC), and the match compares them as they are. The matching was probed with an NFD name on Linux; not tested on HFS+ | `dr14_utils.py` `find_report_files` |
+| `-q` errors (no database, unknown query) exit with 0 | `dr14_main.py` `parse_database_related` |
 | Writing to the local database crashes: `track_unreadable_failure()` calls `.name` on a string | `read_metadata.py`, `write_dr.py` `write_to_local_dr_database` |
 | The Windows line ending is `\n\r` (reversed), and text mode adds another `\r` | `table.py` `Table.nl` |
 | Report files use the locale encoding; non-ASCII titles may fail on Windows ("Could not write the report") | `dynamic_range_meter.py` `fwrite_dr` |
