@@ -45,15 +45,30 @@ class AudioTrack:
         return ext in AudioTrack.FORMATS and (include_video or ext not in AudioTrack.VIDEO_FORMATS)
 
     def __init__(self):
-        self.Y = numpy.array([])
+        self.set_samples(numpy.array([]), 1)
         # e.g. 44100
         self.Fs = 0
         self.channels = 0
         self.sample_width = 0
         self._ext = -1
 
+    def set_samples(self, samples, scale):
+        """The decoded samples, an array (frames, channels) of integers whose full scale is
+        scale."""
+        self.samples = samples
+        self.scale = scale
+        self._y = None
+
+    @property
+    def Y(self):
+        """The samples as floats with full scale 1, converted on first use: measuring the DR
+        works on the integers and doesn't need them."""
+        if self._y is None:
+            self._y = self.samples / numpy.float32(self.scale)
+        return self._y
+
     def time(self):
-        return 1 / self.Fs * self.Y.shape[0]
+        return 1 / self.Fs * self.samples.shape[0]
 
     def get_file_ext_code(self):
         return self._ext
@@ -78,7 +93,7 @@ class AudioTrack:
         time range -- used to carve a single track out of a cue-sheet image."""
         file_name = pathlib.Path(file_name)
 
-        self.Y = numpy.array([])
+        self.set_samples(numpy.array([]), 1)
         self.Fs = 0
         self.channels = 0
 

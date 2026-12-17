@@ -113,8 +113,9 @@ def frame_range(total_frames, rate, start=None, end=None):
     return start_frame, max(0, end_frame - start_frame)
 
 
-def pcm_to_float(buf, nframes, channels, width, offset=0):
-    """Samples from little-endian PCM bytes, as an array of shape (nframes, channels)."""
+def pcm_samples(buf, nframes, channels, width, offset=0):
+    """Integer samples from little-endian PCM bytes, as an array of shape (nframes, channels),
+    and their full scale: the value that is 1 as a float."""
     count = nframes * channels
     if width == 3:
         # into the upper three bytes of an int32, then shifted back down, keeping the sign
@@ -127,14 +128,21 @@ def pcm_to_float(buf, nframes, channels, width, offset=0):
         y = numpy.frombuffer(buf, dtype=dtype, count=count, offset=offset).reshape(nframes, channels)
     # 8-bit WAV is unsigned and should be scaled by 2**7: a known issue (ROADMAP.md), kept as is
     scale = 2 ** 8 + 1 if width == 1 else 2 ** (8 * width - 1) + 1
+    return y, scale
+
+
+def pcm_to_float(buf, nframes, channels, width, offset=0):
+    """Samples from little-endian PCM bytes, as an array of shape (nframes, channels) with full
+    scale 1."""
+    y, scale = pcm_samples(buf, nframes, channels, width, offset)
     return y / numpy.float32(scale)
 
 
-def set_track(target, info, y):
+def set_track(target, info, samples):
     target.channels = info.channels
     target.Fs = info.rate
     target.sample_width = info.sample_width
-    target.Y = y
+    target.set_samples(*samples)
 
 
 class AudioFileReader:
@@ -185,7 +193,7 @@ class AudioFileReader:
                 size = min(size, info.data_size)
             nframes = size // frame_size
             set_track(target, info,
-                      pcm_to_float(data, nframes, info.channels, info.sample_width, info.data_offset))
+                      pcm_samples(data, nframes, info.channels, info.sample_width, info.data_offset))
         except WavFormatError as exc:
             print_msg(f'{file_name.name}: unexpected output from ffmpeg: {exc}')
             return False
@@ -210,7 +218,7 @@ class AudioFileReader:
                 start_frame, nframes = frame_range(size // frame_size, info.rate, start, end)
                 f.seek(info.data_offset + start_frame * frame_size)
                 buf = f.read(nframes * frame_size)
-            set_track(target, info, pcm_to_float(buf, nframes, info.channels, info.sample_width))
+            set_track(target, info, pcm_samples(buf, nframes, info.channels, info.sample_width))
         except Exception as exc:
             print_msg(f"{file_name.name}: cannot read the WAV file: {exc}")
             return False

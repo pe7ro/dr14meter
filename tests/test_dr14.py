@@ -7,9 +7,10 @@ import numpy
 import pytest
 
 from dr14meter.audio_track import AudioTrack
-from dr14meter.compute_dr14 import compute_dr14, round_dr
+from dr14meter.audio_math import sha1_track_v1
+from dr14meter.compute_dr14 import compute_dr, compute_dr14, round_dr
 from dr14meter.dynamic_range_meter import DynamicRangeMeter
-from helpers import ALBUM_DR, RATE, SPIKE, TRACKS, requires_ffmpeg, spiky_sine, to_flac, write_wav
+from helpers import ALBUM_DR, BLOCK, RATE, SPIKE, TRACKS, requires_ffmpeg, spiky_sine, to_flac, write_wav
 
 
 def test_sine_has_dr0():
@@ -113,3 +114,29 @@ def test_album_mean_on_a_half_rounds_up():
                    {'dr14': 7, 'dr_unrounded': 6.75, 'duration_sec': 60}]
     assert dr.compute_album_dr() == 2
     assert dr.dr14 == 7
+
+
+@pytest.mark.parametrize('dtype, scale', [(numpy.int16, 2 ** 15 + 1), (numpy.int8, 2 ** 8 + 1)])
+def test_integer_samples_measure_like_floats(dtype, scale):
+    # the DR is computed on the decoded integers, without a float copy: the peak is the same
+    # float32 value, the sums are exact instead of rounded, and the hash is unchanged
+    rng = numpy.random.default_rng(1)
+    info = numpy.iinfo(dtype)
+    samples = rng.integers(info.min, info.max, (25 * RATE + 7, 2), endpoint=True).astype(dtype)
+    samples[: 5 * RATE] //= 8
+    samples[BLOCK + 3, 1] = info.min  # the most negative sample has no positive counterpart
+    floats = samples / numpy.float32(scale)
+    dr_i, peak_i, rms_i = compute_dr(samples, RATE, scale=scale)
+    dr_f, peak_f, rms_f = compute_dr(floats, RATE)
+    assert peak_i == peak_f
+    assert dr_i == pytest.approx(dr_f, abs=1e-6) and rms_i == pytest.approx(rms_f, abs=1e-6)
+    assert sha1_track_v1(samples, 3, scale) == sha1_track_v1(floats, 3)
+    short = samples[:RATE]
+    assert sha1_track_v1(short, 3, scale) == sha1_track_v1(short / numpy.float32(scale), 3)
+
+
+def test_wide_integer_samples_measure_like_floats():
+    # 24- and 32-bit samples go through floats, so their sums can't overflow
+    samples = (spiky_sine(0.5) * 2 ** 31 * 0.99).astype(numpy.int32)
+    scale = 2 ** 31 + 1
+    assert compute_dr(samples, RATE, scale=scale) == compute_dr(samples / numpy.float32(scale), RATE)

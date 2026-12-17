@@ -59,10 +59,11 @@ def normalize(y, ml=1.0):
 # compute the sha1 fingerprint of the track
 # Do not modify this function !!
 
-def sha1_track_v1(y, ext_code=0):
-    n = y.shape
-    if n[0] <= 44100 * 2:
-        shat = hashlib.sha1(y + ext_code).hexdigest()
-    else:
-        shat = hashlib.sha1(y[::100, :] + ext_code).hexdigest()
-    return shat
+def sha1_track_v1(y, ext_code=0, scale=None):
+    """The track's hash in the local database: of the samples as floats, every 100th frame of
+    tracks over 2 s. With scale, y holds integer samples, hashed as y / float32(scale)."""
+    if y.shape[0] > 44100 * 2:
+        y = y[::100, :]
+    if scale is not None:
+        y = y / numpy.float32(scale)
+    return hashlib.sha1(y + ext_code).hexdigest()

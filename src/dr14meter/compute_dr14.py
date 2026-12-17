@@ -30,15 +30,25 @@ BLOCK_SECONDS = 3
 LOUDEST_SHARE = 0.2
 
 
-def sums_and_peaks(y):
+def sums_and_peaks(y, scale=None):
     """Sums of squares (float64) and peaks of each channel of y, an array (blocks, samples,
-    channels). One channel at a time, so each reduction runs along the samples."""
+    channels). One channel at a time, so each reduction runs along the samples.
+
+    With scale, y holds 8- or 16-bit integer samples whose full scale is scale: the sums are
+    summed exactly as integers, and the peaks are the float32 values that y / float32(scale)
+    would give, so no float copy of the samples is needed."""
     sum_sq = np.empty((y.shape[0], y.shape[2]))
     peaks = np.empty((y.shape[0], y.shape[2]))
     for c in range(y.shape[2]):
         x = y[:, :, c]
-        sum_sq[:, c] = np.einsum('ij,ij->i', x, x, dtype=np.float64)
-        peaks[:, c] = np.maximum(x.max(axis=1), -x.min(axis=1))
+        if scale is None:
+            sum_sq[:, c] = np.einsum('ij,ij->i', x, x, dtype=np.float64)
+            peaks[:, c] = np.maximum(x.max(axis=1), -x.min(axis=1))
+        else:
+            # below 2**53, so exact as float64, for blocks of up to 8 million 16-bit samples
+            sum_sq[:, c] = np.einsum('ij,ij->i', x, x, dtype=np.int64) / float(scale) ** 2
+            peak = np.maximum(x.max(axis=1).astype(np.int64), -x.min(axis=1).astype(np.int64))
+            peaks[:, c] = peak.astype(np.float32) / np.float32(scale)
     return sum_sq, peaks
 
 
@@ -48,15 +58,15 @@ def round_dr(dr):
     return int(math.floor(dr + 0.5))
 
 
-def compute_dr14(Y, Fs, duration=None, weight_channels=False):
+def compute_dr14(Y, Fs, duration=None, weight_channels=False, scale=None):
     """compute_dr() with the DR rounded."""
-    dr, db_peak, db_rms = compute_dr(Y, Fs, duration, weight_channels)
+    dr, db_peak, db_rms = compute_dr(Y, Fs, duration, weight_channels, scale)
     return round_dr(dr), db_peak, db_rms
 
 
-def compute_dr(Y, Fs, duration=None, weight_channels=False):
+def compute_dr(Y, Fs, duration=None, weight_channels=False, scale=None):
     """DR (unrounded), peak and RMS (dB) of the samples Y, an array (samples, channels) with full
-    scale 1.
+    scale 1, or with scale, of integer samples whose full scale is scale.
 
     Each channel is cut into blocks of 3 s; a channel's DR is the ratio of its second-highest
     block peak to the RMS of its loudest 20 % of blocks, at least 0. The track's DR is the mean
@@ -65,6 +75,9 @@ def compute_dr(Y, Fs, duration=None, weight_channels=False):
     """
     if Y.ndim == 1:
         Y = Y[:, np.newaxis]
+    if scale is not None and Y.dtype.itemsize > 2:
+        # the integer sums of 24- and 32-bit samples could overflow
+        Y, scale = Y / np.float32(scale), None
     n, ch = Y.shape
     if n == 0:
         return 0.0, -100, -100
@@ -81,17 +94,18 @@ def compute_dr(Y, Fs, duration=None, weight_channels=False):
     peaks = np.zeros((seg_cnt, ch))
     sum_sq = np.zeros((seg_cnt, ch))
     if full:
-        sum_sq[:full], peaks[:full] = sums_and_peaks(Y[:full * block_samples].reshape(full, block_samples, ch))
+        sum_sq[:full], peaks[:full] = sums_and_peaks(Y[:full * block_samples].reshape(full, block_samples, ch),
+                                                     scale)
         rms[:full] = np.sqrt(2.0 * sum_sq[:full] / block_samples)
 
     # the last, partial block leaves out the track's last sample
     rest = Y[full * block_samples:n - 1]
     if len(rest):
-        sum_sq[full], peaks[full] = (x[0] for x in sums_and_peaks(rest[np.newaxis]))
+        sum_sq[full], peaks[full] = (x[0] for x in sums_and_peaks(rest[np.newaxis], scale))
         rms[full] = np.sqrt(2.0 * sum_sq[full] / len(rest))
     total_sq = sum_sq.sum(axis=0)
     if full * block_samples < n:
-        total_sq += np.square(Y[n - 1], dtype=np.float64)
+        total_sq += np.square(Y[n - 1], dtype=np.float64) / (1.0 if scale is None else float(scale) ** 2)
 
     peaks = np.sort(peaks, 0)
     rms = np.sort(rms, 0)

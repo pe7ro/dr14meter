@@ -224,9 +224,9 @@ def run_mp(full_file: pathlib.Path, at=None, weight_channels=False):
     duration = StructDuration()
 
     if at.open(full_file):
-        dr, dB_peak, dB_rms = compute_dr(at.Y, at.Fs, duration, weight_channels)
+        dr, dB_peak, dB_rms = compute_dr(at.samples, at.Fs, duration, weight_channels, at.scale)
         dr14 = round_dr(dr)
-        sha1 = sha1_track_v1(at.Y, at.get_file_ext_code())
+        sha1 = sha1_track_v1(at.samples, at.get_file_ext_code(), at.scale)
 
         print_msg(full_file.name + ": \t DR " + str(int(dr14)))
         flush_msg()
@@ -258,9 +258,9 @@ def run_mp_cue(job, weight_channels=False):
     duration = StructDuration()
 
     if at.open(full_file, start=start, end=end):
-        dr, dB_peak, dB_rms = compute_dr(at.Y, at.Fs, duration, weight_channels)
+        dr, dB_peak, dB_rms = compute_dr(at.samples, at.Fs, duration, weight_channels, at.scale)
         dr14 = round_dr(dr)
-        sha1 = sha1_track_v1(at.Y, at.get_file_ext_code())
+        sha1 = sha1_track_v1(at.samples, at.get_file_ext_code(), at.scale)
 
         # printed by the caller, once all tracks are back, so the console
         # output can stay in track order instead of thread-completion order
