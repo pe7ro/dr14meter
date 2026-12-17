@@ -59,11 +59,13 @@ Follow-ups:
 - tracks without a `TITLE` show up as `01 - 01 - Album` in the extended report
 - cue sheets embedded in FLAC files
 
-### Decode without temporary files
+### Decode without temporary files (next)
 
 Pipe ffmpeg's output instead of writing a temporary WAV. Use `-f wav` on the pipe and take
 channels and sample rate from the header; compute the frame count from the byte length,
-since ffmpeg writes a placeholder size on pipes. Don't make decoding depend on ffprobe: the
+since ffmpeg writes a placeholder size on pipes. Parse the header ourselves, for `.wav` files
+too, instead of with the `wave` module: that fixes files with more than two channels on
+Python 3.9–3.11 (see known issues). Don't make decoding depend on ffprobe: the
 fork's raw-PCM version assumes stereo when ffprobe is missing and silently gets mono and
 5.1 files wrong.
 
@@ -101,6 +103,7 @@ Bugs in the current `master`.
 | Non-WAV input is always resampled to 44.1 kHz/16-bit, while WAV is read at its native format | `audio_file_reader.py` `get_cmd_options` |
 | Uppercase extensions (`.FLAC`) are skipped | `dynamic_range_meter.py` `scan_mp`, `read_metadata.py` `scan_dir_metadata` |
 | A file ffmpeg can't decode raises an uncaught error that aborts the whole run, including `-r` | `audio_file_reader.py` `read_audio_file_new` |
+| Files with more than two channels, and `.wav` files with a `WAVE_FORMAT_EXTENSIBLE` header, fail on Python 3.9–3.11 ("unknown format: 65534"): `wave` reads that header only from 3.12, and ffmpeg writes it for every layout but mono and stereo | `audio_file_reader.py` `read_wav` |
 | Writing to the local database crashes: `track_unreadable_failure()` calls `.name` on a string | `read_metadata.py`, `write_dr.py` `write_to_local_dr_database` |
 | The Windows line ending is `\n\r` (reversed), and text mode adds another `\r` | `table.py` `Table.nl` |
 | Report files use the locale encoding; non-ASCII titles may fail on Windows ("Could not write the report") | `dynamic_range_meter.py` `fwrite_dr` |
