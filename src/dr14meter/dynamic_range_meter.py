@@ -152,7 +152,7 @@ class DynamicRangeMeter:
 
         succ = self.compute_album_dr()
 
-        self.meta_data.scan_dir_metadata(job_queue)
+        self.meta_data.scan_dir_metadata(job_queue, thread_cnt)
 
         return succ
 

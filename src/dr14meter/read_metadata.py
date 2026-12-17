@@ -18,6 +18,7 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import collections
+import concurrent.futures
 import pathlib
 import subprocess
 import re
@@ -49,30 +50,41 @@ class RetrieveMetadata:
         get_ffmpeg_cmd()
         self.__ffprobe_cmd = "ffprobe"
 
-    def scan_dir_metadata(self, files_path_list):
+    def scan_dir_metadata(self, files_path_list, thread_cnt=1):
 
         self._album = collections.defaultdict(int)
         self._artist = collections.defaultdict(int)
         self._tracks = {}
         self._disk_nr = []
 
-        # if files_path_list is None:
-        #     files_path_list = sorted(dir_name.glob('*'))
+        files = [p for p in files_path_list if p.suffix in AudioTrack.FORMATS]
+        # ffprobe runs for several files at once; its output is read in the files' order
+        if thread_cnt and thread_cnt > 1:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=thread_cnt) as executor:
+                probes = list(executor.map(self.probe_file, files))
+        else:
+            probes = [self.probe_file(p) for p in files]
 
-        for file_path in files_path_list:
-            if file_path.suffix in AudioTrack.FORMATS:
-                try:
-                    self.scan_file_orig(file_path)
-                except UnreadableAudioFileException as uafe:
-                    pass
+        for file_path, data_txt in zip(files, probes):
+            try:
+                self.read_file_metadata(file_path, data_txt)
+            except UnreadableAudioFileException:
+                pass
 
-
-    def scan_file_orig(self, file_path: pathlib.Path):
-
+    def probe_file(self, file_path: pathlib.Path):
+        """ffprobe's description of the file's format and streams, or None."""
         try:
             cmd = [self.__ffprobe_cmd, "-show_format", "-show_streams", file_path]
-            data_txt = subprocess.check_output(cmd, stderr=subprocess.STDOUT, shell=False)
+            return subprocess.check_output(cmd, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, shell=False)
         except (subprocess.CalledProcessError, OSError):
+            return None
+
+    def scan_file_orig(self, file_path: pathlib.Path):
+        self.read_file_metadata(file_path, self.probe_file(file_path))
+
+    def read_file_metadata(self, file_path: pathlib.Path, data_txt):
+
+        if data_txt is None:
             self._tracks[file_path.name] = None
             raise UnreadableAudioFileException(f"problematic file: {file_path}")
 
