@@ -21,7 +21,7 @@ import functools
 import os
 import pathlib
 
-from dr14meter.compute_dr14 import compute_dr14
+from dr14meter.compute_dr14 import compute_dr, round_dr
 from dr14meter.audio_track import AudioTrack, StructDuration
 from dr14meter.read_metadata import RetrieveMetadata, has_video_stream
 from dr14meter.write_dr import WriteDr, WriteDrExtended
@@ -67,8 +67,8 @@ class DynamicRangeMeter:
 
     def compute_album_dr(self):
         """Set self.dr14 to the album DR of self.res_list and return the number of tracks
-        counted: the mean of the track DRs, rounded; with weight_album each track counts by
-        its length."""
+        counted: the mean of the tracks' unrounded DRs, rounded; with weight_album each track
+        counts by its length."""
         counted = [d for d in self.res_list if d['dr14'] > min_dr()]
         self.weighted = ((self.weight_album and len(counted) > 1)
                          or (self.weight_channels and any(d['channels'] > 2 for d in counted)))
@@ -77,10 +77,10 @@ class DynamicRangeMeter:
             return 0
         total = sum(d['duration_sec'] for d in counted)
         if self.weight_album and total > 0:
-            dr = sum(d['dr14'] * d['duration_sec'] for d in counted) / total
+            dr = sum(d['dr_unrounded'] * d['duration_sec'] for d in counted) / total
         else:
-            dr = sum(d['dr14'] for d in counted) / len(counted)
-        self.dr14 = int(round(dr))
+            dr = sum(d['dr_unrounded'] for d in counted) / len(counted)
+        self.dr14 = round_dr(dr)
         return len(counted)
 
     def write_to_local_database(self):
@@ -224,7 +224,8 @@ def run_mp(full_file: pathlib.Path, at=None, weight_channels=False):
     duration = StructDuration()
 
     if at.open(full_file):
-        dr14, dB_peak, dB_rms = compute_dr14(at.Y, at.Fs, duration, weight_channels)
+        dr, dB_peak, dB_rms = compute_dr(at.Y, at.Fs, duration, weight_channels)
+        dr14 = round_dr(dr)
         sha1 = sha1_track_v1(at.Y, at.get_file_ext_code())
 
         print_msg(full_file.name + ": \t DR " + str(int(dr14)))
@@ -233,6 +234,7 @@ def run_mp(full_file: pathlib.Path, at=None, weight_channels=False):
         return {
             'file_name': full_file.name,
             'dr14': dr14,
+            'dr_unrounded': dr,
             'dB_peak': dB_peak,
             'dB_rms': dB_rms,
             'duration': duration.to_str(),
@@ -256,7 +258,8 @@ def run_mp_cue(job, weight_channels=False):
     duration = StructDuration()
 
     if at.open(full_file, start=start, end=end):
-        dr14, dB_peak, dB_rms = compute_dr14(at.Y, at.Fs, duration, weight_channels)
+        dr, dB_peak, dB_rms = compute_dr(at.Y, at.Fs, duration, weight_channels)
+        dr14 = round_dr(dr)
         sha1 = sha1_track_v1(at.Y, at.get_file_ext_code())
 
         # printed by the caller, once all tracks are back, so the console
@@ -264,6 +267,7 @@ def run_mp_cue(job, weight_channels=False):
         return {
             'file_name': virtual_name,
             'dr14': dr14,
+            'dr_unrounded': dr,
             'dB_peak': dB_peak,
             'dB_rms': dB_rms,
             'duration': duration.to_str(),

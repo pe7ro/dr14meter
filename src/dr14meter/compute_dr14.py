@@ -41,19 +41,31 @@ def sums_and_peaks(y):
     return sum_sq, peaks
 
 
+def round_dr(dr):
+    """The integer DR shown for a track or an album."""
+    return int(round(dr))
+
+
 def compute_dr14(Y, Fs, duration=None, weight_channels=False):
-    """DR, peak and RMS (dB) of the samples Y, an array (samples, channels) with full scale 1.
+    """compute_dr() with the DR rounded."""
+    dr, db_peak, db_rms = compute_dr(Y, Fs, duration, weight_channels)
+    return round_dr(dr), db_peak, db_rms
+
+
+def compute_dr(Y, Fs, duration=None, weight_channels=False):
+    """DR (unrounded), peak and RMS (dB) of the samples Y, an array (samples, channels) with full
+    scale 1.
 
     Each channel is cut into blocks of 3 s; a channel's DR is the ratio of its second-highest
     block peak to the RMS of its loudest 20 % of blocks, at least 0. The track's DR is the mean
-    of the channels' DR, rounded. With weight_channels, a track with more than two channels
-    weights each channel's DR by the channel's power in those loudest blocks instead.
+    of the channels' DR. With weight_channels, a track with more than two channels weights each
+    channel's DR by the channel's power in those loudest blocks instead.
     """
     if Y.ndim == 1:
         Y = Y[:, np.newaxis]
     n, ch = Y.shape
     if n == 0:
-        return 0, -100, -100
+        return 0.0, -100, -100
 
     dr14_log_debug("compute_dr14: Y: Fs: %d ; ch: %d ; shape: %d " % (Fs, ch, n))
     time_a = time.time()
@@ -93,9 +105,9 @@ def compute_dr14(Y, Fs, duration=None, weight_channels=False):
     ch_dr14 = np.maximum(ch_dr14, 0.0)
 
     if weight_channels and ch > 2 and rms_sum.sum() > 0:
-        dr14 = round(float(np.sum(ch_dr14 * rms_sum) / np.sum(rms_sum)))
+        dr = float(np.sum(ch_dr14 * rms_sum) / np.sum(rms_sum))
     else:
-        dr14 = round(np.mean(ch_dr14))
+        dr = float(np.mean(ch_dr14))
 
     db_peak = decibel_u(np.max(peaks), 1.0)
     db_rms = decibel_u(np.mean(np.sqrt(2.0 * total_sq / n)), 1.0)
@@ -106,4 +118,4 @@ def compute_dr14(Y, Fs, duration=None, weight_channels=False):
     time_b = time.time()
     dr14_log_info("compute_dr14: Clock: %2.8f" % (time_b - time_a))
 
-    return dr14, db_peak, db_rms
+    return dr, db_peak, db_rms

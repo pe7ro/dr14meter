@@ -89,3 +89,14 @@ def test_weight_album_by_length(tmp_path, weight_album, expected, label):
     assert dr.scan_mp(tmp_path, 2) == 2
     assert sorted(x['dr14'] for x in dr.res_list) == [4, 18]
     assert dr.dr14 == expected and dr.dr_label() == label
+
+
+def test_album_dr_is_the_mean_of_unrounded_track_drs(tmp_path):
+    # tracks of DR 6.4, 6.4 and 7.4 (spike 0.8 over sines of 0.8 / 10**(DR/20)): the mean of the
+    # unrounded values is 6.73, DR7; the mean of the rounded ones would be 6.33, DR6
+    for i, dr in enumerate([6.4, 6.4, 7.4]):
+        write_wav(tmp_path / f'{i}.wav', spiky_sine(SPIKE / 10 ** (dr / 20)))
+    dr = DynamicRangeMeter()
+    assert dr.scan_mp(tmp_path, 2) == 3
+    assert sorted(x['dr14'] for x in dr.res_list) == [6, 6, 7]
+    assert dr.dr14 == 7
