@@ -52,6 +52,13 @@ def test_scan_folder(album, request):
     assert dr.dr14 == ALBUM_DR
 
 
+def test_clipped_audio_has_dr0_not_negative():
+    # a square wave's sqrt(2)-scaled RMS lies 3 dB above its peak
+    square = 0.5 * numpy.sign(numpy.sin(2 * numpy.pi * 100.0 * numpy.arange(20 * RATE) / RATE))
+    dr, peak, rms = compute_dr14(numpy.stack([square, square], axis=1), RATE)
+    assert dr == 0
+
+
 def test_rms_is_exact_on_long_tracks():
     # float32 sums along the time axis used to read low on long tracks
     y = spiky_sine(0.1, seconds=300).astype(numpy.float32)

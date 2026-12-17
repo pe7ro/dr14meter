@@ -89,19 +89,28 @@ def test_skip_recognizes_configured_and_legacy_reports(config_file, tmp_path, pr
     assert report.read_text() == 'existing report'
 
 
-def test_skip_recognizes_generated_negative_dr(config_file, tmp_path):
+def test_skip_recognizes_generated_dr0(config_file, tmp_path):
     set_prefix(config_file, '')
     album_dir = tmp_path / 'album'
     album_dir.mkdir()
-    # The meter can produce negative DR: sqrt(2)-scaled RMS exceeds a flat signal's peak.
+    # sqrt(2)-scaled RMS exceeds a flat signal's peak; the DR is clamped to 0, not negative
     write_wav(album_dir / 'flat.wav', numpy.full((20 * RATE, 1), 0.5))
     r = run_cli(album_dir)
     assert r.returncode == 0, r.stderr
-    assert (album_dir / 'DR-3.txt').is_file()
+    assert (album_dir / 'DR0.txt').is_file()
     r = run_cli('--skip', album_dir)
     assert r.returncode == 0, r.stderr
     assert f'# Skipping "{album_dir}"' in r.stderr
     assert f'> Scan Dir: {album_dir}' not in r.stderr
+
+
+def test_skip_recognizes_legacy_negative_dr(config_file, album):
+    # versions before the clamp to 0 could write negative DR values into the file name
+    set_prefix(config_file, '')
+    (album / 'DR-3.txt').write_text('old report')
+    r = run_cli('--skip', album)
+    assert r.returncode == 0, r.stderr
+    assert f'# Skipping "{album}"' in r.stderr
 
 
 @pytest.mark.parametrize(('prefix', 'name', 'directory'), [

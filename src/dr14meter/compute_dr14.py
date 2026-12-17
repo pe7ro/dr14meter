@@ -45,7 +45,7 @@ def compute_dr14(Y, Fs, duration=None):
     """DR, peak and RMS (dB) of the samples Y, an array (samples, channels) with full scale 1.
 
     Each channel is cut into blocks of 3 s; a channel's DR is the ratio of its second-highest
-    block peak to the RMS of its loudest 20 % of blocks. The track's DR is the mean
+    block peak to the RMS of its loudest 20 % of blocks, at least 0. The track's DR is the mean
     of the channels' DR, rounded.
     """
     if Y.ndim == 1:
@@ -88,6 +88,8 @@ def compute_dr14(Y, Fs, duration=None):
         ch_dr14 = -20.0 * np.log10(np.sqrt(rms_sum / n_blk) / peaks[seg_cnt - 2, :])
     err_i = np.logical_or(rms_sum < audio_min(), ~(np.abs(ch_dr14) <= max_dynamic(24)))
     ch_dr14[err_i] = 0.0
+    # a loud block's RMS (scaled by sqrt(2)) above the peak, as in clipped audio, is DR 0
+    ch_dr14 = np.maximum(ch_dr14, 0.0)
 
     dr14 = round(np.mean(ch_dr14))
 

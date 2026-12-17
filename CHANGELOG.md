@@ -20,6 +20,8 @@ Notable changes in each release. Versions up to 1.0.16 were released as
 - The DR computation is about ten times faster.
 - The RMS column is exact: it read low on long tracks, by up to 0.16 dB on four-minute tracks,
   because of float32 rounding. DR values are unchanged.
+- DR is never negative: a channel whose loudest blocks' RMS (scaled by √2) exceeds its peak, as
+  in heavily clipped audio, now counts as DR 0, and a track or album can't show `DR-3`.
 - A track whose last block is a single sample no longer fails.
 
 ## 1.2.0 — 2026-12-17
