@@ -1,0 +1,2 @@
+# setuptools puts tests/test_*.py into the sdist on its own; the tests also need these.
+include tests/conftest.py tests/helpers.py

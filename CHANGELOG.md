@@ -3,27 +3,35 @@
 Notable changes in each release. Versions up to 1.0.16 were released as
 [dr14_t.meter](https://github.com/simon-r/dr14_t.meter) by Simone Riva.
 
-## Unreleased
+## 1.2.0 — 2026-12-17
 
-- Added persistent `[output] report_prefix` in `dr14.cfg` for text report filenames;
-  an empty value writes `DR<N>.txt`. `--skip` recognizes the configured names and
-  legacy `dr14*.txt` reports (#10). The default filename is unchanged. A quoted value
-  keeps its spaces; control characters, characters forbidden in Windows file names and
-  prefixes over 100 bytes are refused.
+The first release on PyPI since 1.1.5. It includes the changes of 1.1.6, which was only
+tagged on GitHub.
+
+- Added a persistent `[output] report_prefix` setting in `dr14.cfg` for the text report's
+  filename (#10). An empty value writes `DR<N>.txt`; the default `dr14-DR<N>.txt` is
+  unchanged. A quoted value keeps its spaces. Control characters, characters forbidden in
+  Windows file names and prefixes over 100 bytes are refused with an error that names the
+  config file. `--skip` recognizes the configured names and legacy `dr14*.txt` reports.
+- A report file that can't be written is now an error: it is no longer listed as written,
+  the error shows with `--quiet` too, the scan goes on with the next folder, and the exit
+  code is 1.
+- The exit code is 1 when the input path or the `-o` directory doesn't exist, and
+  `python -m dr14meter` now returns the exit code too.
+- Fixed `--compress` crashing with numpy 2 (`ndarray.tostring` was removed). It no longer
+  prints debug values to stdout.
+- Fixed `--plot_track_dst` crashing on mono files and drawing the second channel in every plot.
+- Fixed the local database: two albums by a new artist in one run crashed the insert, and an
+  error during a write left a lock held so later writes hung. Connections are now closed.
+- Fixed the notice for a folder without write permission: it named the temp dir instead of
+  the folder.
+- `--plot_track` and `--spectrogram` no longer use the deprecated `pylab` module.
 - Added automated tests (`python -m pytest`, see `INSTALL.md`).
 - README: short installation, usage and license sections.
 - Removed the man page (`man/`). It was outdated and wasn't installed by pip or pipx;
   `dr14meter --help` lists all options.
-- Fixed `--compress` crashing with numpy 2 (`ndarray.tostring` was removed).
-- Fixed `--plot_track_dst` crashing on mono files and drawing the second channel in every plot.
-- Fixed the local database: two albums by a new artist in one run crashed the insert, and an
-  error during a write left a lock held so later writes hung. Connections are now closed.
-- The exit code is 1 when the input path or the `-o` directory doesn't exist, and
-  `python -m dr14meter` now returns the exit code too.
-- `--compress` no longer prints debug values to stdout; `--plot_track` and `--spectrogram` no
-  longer use the deprecated `pylab` module.
 
-## 1.1.6 — 2026-09-30
+## 1.1.6 — 2026-09-30 (tagged on GitHub, not published on PyPI)
 
 - Added support for single-file albums with a cue sheet: a folder with exactly one audio file
   and one `.cue` is measured per track, as the cue sheet describes (#9, thanks arigit).
