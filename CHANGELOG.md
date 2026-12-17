@@ -7,7 +7,9 @@ Notable changes in each release. Versions up to 1.0.16 were released as
 
 - Added persistent `[output] report_prefix` in `dr14.cfg` for text report filenames;
   an empty value writes `DR<N>.txt`. `--skip` recognizes the configured names and
-  legacy `dr14*.txt` reports (#10). The default filename is unchanged.
+  legacy `dr14*.txt` reports (#10). The default filename is unchanged. A quoted value
+  keeps its spaces; control characters, characters forbidden in Windows file names and
+  prefixes over 100 bytes are refused.
 - Added automated tests (`python -m pytest`, see `INSTALL.md`).
 - README: short installation, usage and license sections.
 - Removed the man page (`man/`). It was outdated and wasn't installed by pip or pipx;

@@ -41,8 +41,14 @@ report_prefix =
 
 If the section already exists, edit its `report_prefix` value instead. An empty value
 writes `DR15.txt` for a DR 15 album; `report_prefix = album-` writes `album-DR15.txt`.
-Omitting the setting keeps the default `dr14-DR15.txt`. Prefixes are literal text and
-must not contain `/`, `\` or NUL characters. Other output formats keep their filenames.
+Omitting the setting keeps the default `dr14-DR15.txt`. Other output formats keep their filenames.
+
+The value is literal text (`%` included), and spaces around it are dropped. To keep them,
+quote the whole value: `report_prefix = "Album - "` writes `Album - DR15.txt`, and `""` is
+an empty prefix. Comments go on their own line: an unquoted value containing ` ;` or ` #`
+is refused. A prefix may have at most 100 bytes in UTF-8 and must not contain control
+characters or any of `/ \ : * ? " < > |`, which Windows, exFAT drives and SMB shares
+forbid in file names.
 `--skip` recognizes reports using the configured prefix as well as legacy `dr14*.txt`
 reports. Changing the prefix does not rename or delete existing reports.
 

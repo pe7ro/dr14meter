@@ -112,6 +112,9 @@ def test_skip_recognizes_generated_negative_dr(config_file, tmp_path):
     ('', 'DR15.txt', True),
     ('[live]-', 'l-DR15.txt', False),
     ('custom-', 'other-DR15.txt', False),
+    # The whole name must match, not only its start or a part of it.
+    ('', 'DR15.txt-old.txt', False),
+    ('', 'old-DR15.txt', False),
 ])
 def test_skip_ignores_unrelated_names(config_file, tmp_path, prefix, name, directory):
     set_prefix(config_file, prefix)
@@ -139,7 +142,54 @@ def test_skip_stays_disabled_for_output_options(config_file, album, tmp_path, op
     assert f'> Scan Dir: {album}' in r.stderr
 
 
-@pytest.mark.parametrize('prefix', ['../', 'subdir/', 'subdir\\', 'bad\x00'])
+@pytest.mark.parametrize(('value', 'prefix'), [
+    ('', ''),
+    ('archive-', 'archive-'),
+    ('""', ''),
+    ("''", ''),
+    ('"Album - "', 'Album - '),
+    ("' x '", ' x '),
+    ('"Vol #1 ; live - "', 'Vol #1 ; live - '),
+    ("Rock'n'roll-", "Rock'n'roll-"),
+    ("'90s-", "'90s-"),
+    ('Vol#1;live-', 'Vol#1;live-'),
+    ('[live] 100%-', '[live] 100%-'),
+    ('Réédition 日本 -', 'Réédition 日本 -'),
+    ('x' * 100, 'x' * 100),
+    ('é' * 50, 'é' * 50),
+])
+def test_parse_prefix(value, prefix):
+    assert config.parse_report_prefix(value) == prefix
+
+
+@pytest.mark.parametrize('value', [
+    'a\nb', 'tab\there', 'bell\x07', 'del\x7f', 'rlo\u202e', 'line\u2028', 'para\u2029', 'zw\u200b',
+    'a:b', 'a*', 'a?', 'a"b', '"a', 'a<', 'a>', 'a|b',
+    'x- ; note', 'x- # note', 'x-\t;note', '"x-" ; note',
+    'x' * 101, 'é' * 51,
+])
+def test_parse_prefix_rejects(value):
+    with pytest.raises(ValueError, match='report_prefix'):
+        config.parse_report_prefix(value)
+
+
+@pytest.mark.parametrize(('prefix', 'name'), [
+    ('""', f'DR{ALBUM_DR}.txt'),
+    ('"Album - "', f'Album - DR{ALBUM_DR}.txt'),
+    ('  Album -  ', f'Album -DR{ALBUM_DR}.txt'),
+])
+def test_quoted_and_spaced_values(config_file, album, prefix, name):
+    set_prefix(config_file, prefix)
+    r = run_cli(album)
+    assert r.returncode == 0, r.stderr
+    assert [p.name for p in album.glob('*.txt')] == [name]
+
+
+@pytest.mark.parametrize('prefix', [
+    '../', 'subdir/', 'subdir\\', 'bad\x00',
+    'a\n  b',  # an indented line continues the value: a newline in the file name
+    'x- ; note', 'a:b', 'x' * 101,
+])
 def test_invalid_prefix_fails_before_scanning(config_file, tmp_path, prefix):
     set_prefix(config_file, prefix)
     r = run_cli(tmp_path)

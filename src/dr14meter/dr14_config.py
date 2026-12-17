@@ -20,9 +20,19 @@
 
 import os.path
 import os
+import re
 import sys
+import unicodedata
 
 import configparser as ConfigParser
+
+DEFAULT_REPORT_PREFIX = 'dr14-'
+# '/' separates paths; the rest are forbidden in file names on Windows, exFAT drives and SMB shares.
+FORBIDDEN_PREFIX_CHARS = '/\\:*?"<>|'
+# Control characters, invisible format characters (such as bidi overrides) and line separators.
+FORBIDDEN_PREFIX_CATEGORIES = ('Cc', 'Cf', 'Zl', 'Zp')
+# File names may have 255 bytes; this leaves room for "DR<N>.txt" and filesystems with lower limits.
+MAX_REPORT_PREFIX_BYTES = 100
 
 
 def get_config_directory(create=True):
@@ -63,7 +73,7 @@ def write_default_cfg(cfg_file):
     config.set('database', 'collection_dir', '/')
 
     config.add_section('output')
-    config.set('output', 'report_prefix', 'dr14-')
+    config.set('output', 'report_prefix', DEFAULT_REPORT_PREFIX)
 
     with open(cfg_file, 'w') as configfile:
         config.write(configfile)
@@ -115,10 +125,27 @@ def get_report_prefix():
     config = ConfigParser.ConfigParser()
     config.read(get_config_file())
     # Older configs have no output section. Percent signs are literal filename text.
-    prefix = config.get('output', 'report_prefix', raw=True, fallback='dr14-')
-    if any(char in prefix for char in ('/', '\\', '\x00')):
-        raise ValueError('output.report_prefix must not contain path separators or NUL characters')
-    return prefix
+    return parse_report_prefix(config.get('output', 'report_prefix', raw=True, fallback=DEFAULT_REPORT_PREFIX))
+
+
+def parse_report_prefix(value):
+    """Return the prefix a report_prefix value stands for; raise ValueError for an unusable one."""
+    # ConfigParser drops the spaces around a value. Quotes keep them, and "" is an empty prefix.
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in '"\'':
+        value = value[1:-1]
+    elif re.search(r'\s[;#]', value):
+        # ConfigParser takes an inline comment as part of the value.
+        raise ValueError('output.report_prefix: put comments on their own line, '
+                         'or quote the value if " ;" or " #" belongs to the prefix')
+    for char in value:
+        if char in FORBIDDEN_PREFIX_CHARS or unicodedata.category(char) in FORBIDDEN_PREFIX_CATEGORIES:
+            raise ValueError(f'output.report_prefix must not contain {char!r} '
+                             f'(nor control characters or any of {" ".join(FORBIDDEN_PREFIX_CHARS)})')
+    size = len(value.encode('utf-8'))
+    if size > MAX_REPORT_PREFIX_BYTES:
+        raise ValueError(f'output.report_prefix is too long: {size} bytes in UTF-8, '
+                         f'at most {MAX_REPORT_PREFIX_BYTES} allowed')
+    return value
 
 
 def get_config_filed(section, field):
