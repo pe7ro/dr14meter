@@ -21,7 +21,6 @@
 import os.path
 import os
 import re
-import sys
 import unicodedata
 
 import configparser as ConfigParser

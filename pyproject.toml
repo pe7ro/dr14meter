@@ -34,7 +34,8 @@ classifiers = [
 ]
 
 dependencies = [
-    "numpy",
+    # 1.19.5 (Python 3.9) is tested in CI, as the oldest
+    "numpy>=1.19",
 ]
 
 [project.optional-dependencies]
@@ -55,6 +56,17 @@ tagging = [
 
 [project.scripts]
 dr14meter = "dr14meter.dr14_main:main"
+
+[tool.ruff.lint]
+# errors only: syntax, undefined and unused names. Star imports (F403, F405) are inherited in
+# the plot and database modules.
+select = ["F", "E9"]
+ignore = ["F403", "F405"]
+
+[tool.coverage.run]
+source = ["dr14meter"]
+# the command-line tests run dr14meter in a subprocess
+patch = ["subprocess"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -158,3 +158,22 @@ def test_skip_ignores_a_loudness_report(tmp_path):
     assert find_report_files(tmp_path, 'album-') == []
     (tmp_path / 'album-DR7.txt').write_text('x')
     assert [p.name for p in find_report_files(tmp_path, 'album-')] == ['album-DR7.txt']
+
+
+@pytest.mark.parametrize('loudness', [False, pytest.param(True, marks=requires_ffmpeg)])
+def test_basic_table(tmp_path, wav_album, loudness):
+    r = run_cli('-b', *(['--loudness'] if loudness else []), '-o', tmp_path, wav_album)
+    assert r.returncode == 0, r.stderr
+    text = (tmp_path / f'dr14-DR{ALBUM_DR}.txt').read_text()
+    columns = ' DR\tPeak\tRMS\tLUFS\tLRA\tDuration\tFile name\t' if loudness else ' DR\tPeak\tRMS\tDuration\tFile name\t'
+    assert columns in text
+    rows = [line.split('\t') for line in text.splitlines() if line.startswith(' DR') and 'Peak' not in line]
+    assert [row[0] for row in rows] == [f' DR{dr}' for _, _, dr in TRACKS]
+    assert ('\nLoudness:  ' in text) == loudness
+    assert f'Official DR value:  DR{ALBUM_DR}' in text
+
+
+def test_dr_database_header(tmp_path, wav_album):
+    r = run_cli('-d', '-o', tmp_path, wav_album)
+    assert r.returncode == 0, r.stderr
+    assert f' Analyzed folder:  {wav_album.name}' in (tmp_path / f'dr14-DR{ALBUM_DR}.txt').read_text()

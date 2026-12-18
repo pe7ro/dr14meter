@@ -214,11 +214,6 @@ class RetrieveMetadata:
 
     def get_album_sha1(self, title=None):
 
-        if title is None:
-            p_title = self.get_album_title()
-        else:
-            p_title = title
-
         str_conv = str
 
         key_string = str_conv("")

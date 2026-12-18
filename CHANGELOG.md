@@ -35,6 +35,7 @@ that aren't at 44.1 kHz can move by one. See
   the decoding: a track measured again is stored as a new track.
 - `--compress` clips samples above full scale when it writes the 16-bit result; they wrapped
   around.
+- numpy 1.19 or later is required, the oldest version the tests run with.
 - Results are written to the local database on Windows with the default collection folder
   ("any", stored as `/`): on Windows `/` was taken as the current drive's root, so no folder
   was in it. A collection folder is now compared as a folder, not as the start of a path:

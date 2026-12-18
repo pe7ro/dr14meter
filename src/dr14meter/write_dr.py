@@ -17,7 +17,6 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-import os
 import pathlib
 
 import dr14meter.dr14_global as dr14
@@ -153,7 +152,6 @@ class WriteDr:
     def write_dr(self, drm, tm):
 
         album_dir = pathlib.Path(drm.dir_name)
-        # (head, album_dir) = os.path.split(drm.dir_name)
 
         tm.new_table()
         # --loudness adds two columns; without it the layout stays as it was

@@ -46,7 +46,20 @@ Tests that decode FLAC need `ffmpeg` and `ffprobe` in PATH; the plotting tests n
 `matplotlib` (and `scipy` for `--compress`). Missing tools skip those tests.
 
 GitHub Actions runs them on every push and pull request, on Linux with Python 3.9 to 3.15
-and on Windows with 3.15 (`.github/workflows/tests.yml`).
+and on Windows with 3.15 (`.github/workflows/tests.yml`), with the newest numpy and once with
+numpy 1.19.5, the oldest that `pyproject.toml` allows (without the plotting packages, which need
+a newer one).
+
+Coverage, counting the command-line tests, which run dr14meter in a subprocess (the settings are
+in `pyproject.toml`; coverage 7.10 or later):
+
+```bash
+venv/bin/python3 -m pip install pytest-cov
+COVERAGE_FILE="$PWD/.coverage" venv/bin/python3 -m pytest --cov --cov-report=term
+```
+
+Lint: `ruff check src tests` checks for syntax errors and undefined or unused names (the rules
+are in `pyproject.toml`). CI runs both.
 
 # Releasing on PyPI
 
