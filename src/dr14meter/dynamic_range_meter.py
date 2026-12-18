@@ -31,6 +31,22 @@ from dr14meter.dr14_global import min_dr
 from dr14meter.out_messages import captured_msgs, print_err, print_msg, print_out, flush_msg
 
 
+def in_collection_dir(folder, coll_dir):
+    """True when folder is the local database's collection folder or inside it.
+
+    "/" (what the setup stores for "any"), "any" and an empty value mean every folder, on
+    Windows too, where "/" is only the current drive's root.
+    """
+    if coll_dir.strip() in ('', '/', 'any'):
+        return True
+    coll = os.path.normcase(os.path.realpath(coll_dir))
+    folder = os.path.normcase(os.path.realpath(folder))
+    try:
+        return os.path.commonpath([coll, folder]) == coll
+    except ValueError:  # different drives on Windows
+        return False
+
+
 class DynamicRangeMeter:
 
     def __init__(self, weight_album=False, weight_channels=False, include_video=False):
@@ -47,7 +63,7 @@ class DynamicRangeMeter:
         self.weighted = False
         self.meta_data = RetrieveMetadata()
         self.__write_to_local_db = False
-        self.coll_dir = os.path.realpath(get_collection_dir())
+        self.coll_dir = get_collection_dir()
 
     def write_to_local_db(self, f=False):
         self.__write_to_local_db = f
@@ -86,7 +102,7 @@ class DynamicRangeMeter:
 
         wr = WriteDr()
 
-        if self.__write_to_local_db and os.path.realpath(self.dir_name).startswith(self.coll_dir):
+        if self.__write_to_local_db and in_collection_dir(self.dir_name, self.coll_dir):
             wr.write_to_local_dr_database(self)
 
     def fwrite_dr(self, file_name, tm, ext_table=False, std_out=False, append=False, dr_database=True):

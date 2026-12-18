@@ -95,3 +95,21 @@ def test_local_database(tmp_path, monkeypatch, wav_album):
     for title, _, dr in TRACKS:
         assert any(line.split()[:1] == [str(dr)] and title in line for line in r.stdout.splitlines()), title
     assert f'DR{ALBUM_DR}' in (album / f'dr14-DR{ALBUM_DR}.txt').read_text()
+
+
+@pytest.mark.parametrize('coll_dir', ['/', 'any', ''])
+def test_collection_dir_any(tmp_path, coll_dir):
+    # "/" is what the setup stores for "any"; on Windows it is only the current drive's root
+    from dr14meter.dynamic_range_meter import in_collection_dir
+    assert in_collection_dir(str(tmp_path), coll_dir)
+
+
+def test_collection_dir_is_a_folder_not_a_prefix(tmp_path):
+    from dr14meter.dynamic_range_meter import in_collection_dir
+    music = tmp_path / 'music'
+    (music / 'album').mkdir(parents=True)
+    (tmp_path / 'music2').mkdir()
+    assert in_collection_dir(str(music), str(music))
+    assert in_collection_dir(str(music / 'album'), str(music))
+    assert not in_collection_dir(str(tmp_path / 'music2'), str(music))
+    assert not in_collection_dir(str(tmp_path), str(music))

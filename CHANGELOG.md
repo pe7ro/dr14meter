@@ -3,6 +3,13 @@
 Notable changes in each release. Versions up to 1.0.16 were released as
 [dr14_t.meter](https://github.com/simon-r/dr14_t.meter) by Simone Riva.
 
+## Unreleased
+
+- Results are written to the local database on Windows with the default collection folder ("any",
+  stored as `/`): on Windows `/` was taken as the current drive's root, so no folder was in
+  it. A collection folder is now compared as a folder, not as the start of a path: `/music`
+  no longer takes in `/music2`.
+
 ## 1.3.1 — 2026-12-18
 
 - The config folder is created with its parents: the first run stopped with an error when

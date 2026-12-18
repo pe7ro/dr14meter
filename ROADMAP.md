@@ -113,4 +113,3 @@ Bugs in the current `master`.
 | `--tag` and the local database store a weighted DR (`--weight_album_by_length`, `--weight_channels_by_loudness`) like an official one, without saying it was weighted | `tagger.py`, `write_dr.py` |
 | The last block of a track leaves out the track's last sample. A track whose length is a multiple of the block length, or one sample more, gets an empty last block that still counts towards the loudest 20 %. Both change a result only in rare cases | `compute_dr14.py` `compute_dr` |
 | `-q` queries list only tracks and albums that have an artist (inner joins on the artist tables) | `database/query.py` |
-| The local database's default collection folder ("any") is stored as `/`; on Windows no folder starts with it, so nothing is written to the database | `database_utils.py` `local_dr_database_configure`, `dynamic_range_meter.py` `write_to_local_database` |
