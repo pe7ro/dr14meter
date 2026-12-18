@@ -17,72 +17,51 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-import os
+import pathlib
+import sys
+
 from dr14meter import dr14_global
-from mutagen.mp3 import MP3
-from mutagen.flac import FLAC
-from mutagen.oggvorbis import OggVorbis
-from mutagen.oggopus import OggOpus
-from mutagen.monkeysaudio import MonkeysAudio
-from mutagen.mp4 import MP4
-from mutagen.id3 import ID3, TXXX
-from dr14meter.audio_file_reader import *
+from dr14meter.out_messages import print_msg
+
+# the freeform MP4 atom of the DR tag (custom MP4 tags have a "mean" and a "name")
+MP4_DR_KEY = '----:com.apple.iTunes:DR'
 
 
 class Tagger:
+    """Writes each track's DR into its file's tags, as "DR" (TXXX:DR in ID3 tags)."""
 
-    FORMATS = ['.flac', '.mp3', '.ogg', '.opus', '.mp4', '.m4a', '.wav', '.ape', '.ac3', '.wma']
-
-    def __init__(self):
-        # fixme can it lead to '/filename' as a path in update_track_tags ?
-        self.dir_name = ''
-        self._ext = -1
-    
     def write_dr_tags(self, dr):
 
         if not dr14_global.test_mutagen("Tagging"):
             sys.exit(1)
 
-        self.dir_name = dr.dir_name
-        
         for item in dr.res_list:
-            self.update_track_tags(item)
-
-    def get_file_ext_code(self):
-        return self._ext
+            if 'path' in item:  # the tracks of a cue album are no files of their own
+                self.update_track_tags(item)
 
     def update_track_tags(self, item):
+        """Write item's DR into the tags of its file; False with a message if it can't."""
+        import mutagen
+        from mutagen.id3 import ID3, TXXX
+        from mutagen.mp4 import MP4FreeForm, MP4Tags
 
-        (f, ext) = os.path.splitext(item['file_name'])
-        ext = ext.lower()
-
-        if ext not in Tagger.FORMATS:
+        path = pathlib.Path(item['path'])
+        value = str(item['dr14'])
+        try:
+            audio = mutagen.File(path)
+            if audio is None:
+                print_msg(f"{path.name}: the DR tag was not written: tags of this format are not supported")
+                return False
+            if audio.tags is None:
+                audio.add_tags()
+            if isinstance(audio.tags, ID3):
+                audio.tags.add(TXXX(encoding=3, desc='DR', text=[value]))
+            elif isinstance(audio.tags, MP4Tags):
+                audio.tags[MP4_DR_KEY] = [MP4FreeForm(value.encode('ascii'))]
+            else:
+                audio.tags['DR'] = [value]
+            audio.save()
+        except (mutagen.MutagenError, OSError, ValueError, TypeError) as exc:
+            print_msg(f"{path.name}: the DR tag was not written: {exc}")
             return False
-
-        filename = self.dir_name + os.sep + item['file_name']
-
-        if ext == '.mp3':
-            audio = MP3(filename)
-            # audio.add_tags
-        elif ext == '.flac':
-            audio = FLAC(filename)
-        elif ext == '.ogg':
-            audio = OggVorbis(filename)
-        elif ext == '.opus':
-            audio = OggOpus(filename)
-        elif ext in ['.mp4', '.m4a']:
-            audio = MP4(filename)
-        elif ext == '.ape':
-            audio = MonkeysAudio(filename)
-        else:
-            # wma ac3 wav
-            raise Exception(f"Tagging {ext} files not supported")
-
-        if isinstance(audio, MP3):
-            audio.tags.add(TXXX(encoding=3, desc=u"DR", text=[str(item["dr14"])]))
-        else:
-            audio["DR"] = [str(item["dr14"])]
-        
-        audio.save()
-        self._ext = Tagger.FORMATS.index(ext)
         return True

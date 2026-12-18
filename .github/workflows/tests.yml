@@ -50,11 +50,11 @@ jobs:
             sudo apt-get update && sudo apt-get install -y ffmpeg
           fi
 
-      # matplotlib and scipy: the plotting and --compress tests skip without them.
+      # matplotlib, scipy and mutagen: the plotting, --compress and --tag tests skip without them.
       - name: Install dr14meter and the test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install . pytest matplotlib scipy
+          python -m pip install . pytest matplotlib scipy mutagen
 
       # -ra lists the skipped tests and why
       - run: python -m pytest -ra

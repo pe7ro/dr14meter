@@ -263,6 +263,7 @@ def run_mp(full_file: pathlib.Path, at=None, weight_channels=False):
 
         return {
             'file_name': full_file.name,
+            'path': str(full_file),
             'dr14': dr14,
             'dr_unrounded': dr,
             'dB_peak': dB_peak,

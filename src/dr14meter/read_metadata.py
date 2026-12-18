@@ -208,8 +208,9 @@ class RetrieveMetadata:
         else:
             return collections.Counter(self._album).most_common(1)[0][0]
 
-    def track_unreadable_failure(self, file_path):
-        return file_path.name not in self._tracks
+    def track_unreadable_failure(self, file_name):
+        """True if the tags of the file (its name, as in a scan's results) weren't read."""
+        return self._tracks.get(file_name) is None
 
     def get_album_sha1(self, title=None):
 
