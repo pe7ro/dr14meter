@@ -3,7 +3,7 @@
 Notable changes in each release. Versions up to 1.0.16 were released as
 [dr14_t.meter](https://github.com/simon-r/dr14_t.meter) by Simone Riva.
 
-## Unreleased
+## 1.4.0 — 2026-12-18
 
 Values change in this version: the DR of most lossy files of loud masters goes up, and files
 that aren't at 44.1 kHz can move by one. See
@@ -42,6 +42,8 @@ that aren't at 44.1 kHz can move by one. See
   `/music` no longer takes in `/music2`.
 
 ## 1.3.1 — 2026-12-18
+
+Tagged on GitHub only, not released on PyPI; 1.4.0 includes its fixes.
 
 - The config folder is created with its parents: the first run stopped with an error when
   `$XDG_CONFIG_HOME` (or `~/.config`, on Windows `%USERPROFILE%\.config`) didn't exist yet.
