@@ -153,3 +153,11 @@ def test_recursive_scan_keeps_each_folders_output_together(tmp_path):
         if name in expected:
             assert f'DR = {expected[name]}' in section, section
             assert (tmp_path / name / f'dr14-DR{expected[name]}.txt').is_file()
+
+
+def test_config_folder_is_made_with_its_parents(tmp_path, monkeypatch, wav_album):
+    config_home = tmp_path / 'not' / 'there' / 'yet'
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(config_home))
+    r = run_cli('-n', wav_album)
+    assert r.returncode == 0, r.stderr
+    assert (config_home / 'dr14meter' / 'dr14.cfg').is_file()

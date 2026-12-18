@@ -44,8 +44,9 @@ def get_config_directory(create=True):
 
     cfg_dir = os.path.join(p, 'dr14meter')
 
-    if not os.path.isdir(cfg_dir) and create:
-        os.mkdir(cfg_dir)
+    if create:
+        # with the parents: $XDG_CONFIG_HOME or ~/.config may not exist yet
+        os.makedirs(cfg_dir, exist_ok=True)
 
     return cfg_dir
 
