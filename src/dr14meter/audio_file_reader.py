@@ -134,12 +134,15 @@ def pcm_samples(buf, nframes, channels, width, offset=0):
         padded[:, 1:] = numpy.frombuffer(buf, dtype=numpy.uint8, count=3 * count,
                                          offset=offset).reshape(count, 3)
         y = padded.view('<i4').reshape(nframes, channels) >> 8
+    elif width == 1:
+        # 8-bit WAV is unsigned, with silence at 128: -128..127 with full scale 2**7
+        y = numpy.frombuffer(buf, dtype=numpy.uint8, count=count,
+                             offset=offset).reshape(nframes, channels).astype(numpy.int16) - 128
+        return y, 2 ** 7
     else:
-        dtype = {1: 'i1', 2: '<i2', 4: '<i4'}[width]
+        dtype = {2: '<i2', 4: '<i4'}[width]
         y = numpy.frombuffer(buf, dtype=dtype, count=count, offset=offset).reshape(nframes, channels)
-    # 8-bit WAV is unsigned and should be scaled by 2**7: a known issue (ROADMAP.md), kept as is
-    scale = 2 ** 8 + 1 if width == 1 else 2 ** (8 * width - 1) + 1
-    return y, scale
+    return y, 2 ** (8 * width - 1) + 1
 
 
 def pcm_to_float(buf, nframes, channels, width, offset=0):

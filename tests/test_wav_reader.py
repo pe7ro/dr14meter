@@ -115,6 +115,30 @@ def test_24_bit_wav(tmp_path, title, amplitude, expected_dr, extensible):
     assert peak == pytest.approx(20 * math.log10(SPIKE), abs=0.01)
 
 
+def test_8_bit_wav_is_unsigned(tmp_path):
+    # 128 is silence; 0 is full scale negative, 255 one step below full scale positive
+    path = tmp_path / 'u8.wav'
+    path.write_bytes(riff(fmt(channels=1, bits=8), chunk(b'data', bytes([0, 64, 128, 192, 255]))))
+    track = AudioTrack()
+    assert track.open(path)
+    assert track.sample_width == 1
+    numpy.testing.assert_array_equal(track.Y[:, 0], [-1.0, -0.5, 0.0, 0.5, 127 / 128])
+
+
+@pytest.mark.parametrize('title, amplitude, expected_dr', TRACKS)
+def test_8_bit_wav(tmp_path, title, amplitude, expected_dr):
+    y = spiky_sine(amplitude)
+    data = (numpy.round(y * 127) + 128).astype(numpy.uint8).tobytes()
+    path = tmp_path / 'u8.wav'
+    path.write_bytes(riff(fmt(bits=8), chunk(b'data', data)))
+    track = AudioTrack()
+    assert track.open(path)
+    dr, peak, rms = compute_dr14(track.samples, track.Fs, scale=track.scale)
+    assert dr == expected_dr
+    # the spikes, rounded to 8 bits: 102/128
+    assert peak == pytest.approx(20 * math.log10(102 / 128), abs=0.01)
+
+
 def test_wav_with_short_data_reads_what_is_there(tmp_path):
     # a data size larger than the file, as in a file cut off while it was written
     path = tmp_path / 'cut.wav'
