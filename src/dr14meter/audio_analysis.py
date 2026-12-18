@@ -26,7 +26,7 @@ import numpy
 
 from dr14meter.audio_track import AudioTrack, StructDuration
 from dr14meter.compressor import DynCompressor
-from dr14meter.read_metadata import RetrieveMetadata
+from dr14meter.read_metadata import RetrieveMetadata, UnreadableAudioFileException
 
 from dr14meter.plot.dr_histogram import compute_hist
 from dr14meter.plot.lev_histogram import compute_lev_hist
@@ -49,7 +49,11 @@ class AudioAnalysis:
         self.file_name = file_path
 
         self.meta_data = RetrieveMetadata()
-        self.meta_data.scan_file_orig(self.file_name)
+        try:
+            self.meta_data.scan_file_orig(self.file_name)
+        except UnreadableAudioFileException:
+            # no ffprobe, or it can't read the file: only the title is missing
+            pass
 
         self.duration = StructDuration()
         self.duration.set_samples(self.at.Y.shape[0], self.at.Fs)
@@ -138,7 +142,7 @@ class AudioCompressor(AudioAnalysis):
         comp = DynCompressor()
         comp.set_compression_modality(self.compression_modality)
 
-        full_file = pathlib.Path(tempfile.gettempdir(), f'{self.getFileName()}-compressed-.wav' )
+        full_file = pathlib.Path(tempfile.gettempdir(), f'{self.getFileName().name}-compressed-.wav')
 
         at = self.getAudioTrack()
         cY = comp.dyn_compressor(at.Y, at.Fs)

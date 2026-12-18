@@ -164,3 +164,20 @@ def test_config_folder_is_made_with_its_parents(tmp_path, monkeypatch, wav_album
     r = run_cli('-n', wav_album)
     assert r.returncode == 0, r.stderr
     assert (config_home / 'dr14meter' / 'dr14.cfg').is_file()
+
+
+def test_compress_writes_into_the_temp_folder_without_ffprobe(tmp_path, monkeypatch, wav_album):
+    # a WAV file is read without ffmpeg; ffprobe would only give the title
+    pytest.importorskip('scipy')
+    track = tmp_path / 'in' / 'track.wav'
+    track.parent.mkdir()
+    shutil.copy(next(wav_album.glob('*.wav')), track)
+    temp = tmp_path / 'temp'
+    temp.mkdir()
+    monkeypatch.setenv('TMPDIR', str(temp))
+    monkeypatch.setenv('PATH', str(tmp_path / 'no-tools'))
+    r = run_cli('--compress', 's', track)
+    assert r.returncode == 0, r.stderr
+    assert 'Traceback' not in r.stderr
+    assert (temp / 'track.wav-compressed-.wav').is_file()
+    assert sorted(p.name for p in track.parent.iterdir()) == ['track.wav']
