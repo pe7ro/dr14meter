@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The tables of the reports and of the database queries."""
 
-from dr14meter.table import ExtendedTextTable
+from dr14meter.table import ExtendedTextTable, TextTable
 from dr14meter.write_dr import WriteDr
 
 ROW = {'DR': 12, 'Title': 'Song', 'Artist': 'Band', 'Album': 'Record', 'Codec': 'flac', 'Year': 1999}
@@ -30,3 +30,8 @@ def test_query_table_with_more_than_five_columns():
     lines = query_table('Six', list(ROW))
     assert lines[3].split() == list(ROW)
     assert lines[5].split() == [str(v) for v in ROW.values()]
+
+
+def test_line_ending_is_a_newline():
+    # files and the console are opened in text mode, which adds the platform's '\r'
+    assert TextTable().nl() == '\n' and ExtendedTextTable().nl() == '\n'

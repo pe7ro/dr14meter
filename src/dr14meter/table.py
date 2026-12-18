@@ -75,10 +75,10 @@ class Table:
         return self.__ini_txt + self._get_txt()
 
     def nl(self):
-        if sys.platform.startswith('win'):
-            return '\n\r'
-        else:
-            return '\n'
+        # files and the console are written in text mode, which turns '\n' into the
+        # platform's line ending
+        return '\n'
+
     def add_formatter(self, _type, formatter):
         self.__formatter[_type] = formatter
 

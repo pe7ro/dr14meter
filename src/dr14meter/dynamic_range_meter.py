@@ -104,7 +104,7 @@ class DynamicRangeMeter:
         file_name = pathlib.Path(file_name)
 
         try:
-            with file_name.open(file_mode) as f:  # "utf-8-sig"
+            with file_name.open(file_mode, encoding='utf-8') as f:
                 f.write(self.table_txt)
             return True
         except Exception as exc:
