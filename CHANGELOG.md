@@ -6,7 +6,7 @@ Notable changes in each release. Versions up to 1.0.16 were released as
 ## Unreleased
 
 - The config folder is created with its parents: the first run stopped with an error when
-  `$XDG_CONFIG_HOME` (or `~/.config`) didn't exist yet.
+  `$XDG_CONFIG_HOME` (or `~/.config`, on Windows `%USERPROFILE%\.config`) didn't exist yet.
 - 8-bit `.wav` files are read as the unsigned samples they are, with full scale 2^7; they were
   read as signed and gave DR0. Their DR, peak and RMS change, and so does their hash in the
   local database.
