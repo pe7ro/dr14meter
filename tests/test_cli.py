@@ -42,8 +42,9 @@ def test_missing_path_exit_code(tmp_path):
 
 
 @pytest.mark.parametrize(('db_exists', 'query', 'message'), [
-    (False, 'top', 'Error: The local database does not exist. Enable it with: dr14meter --enable_database'),
-    (True, 'bogus', "Error: -q: invalid query 'bogus'. Type dr14meter -q for the list of queries."),
+    (False, ['top'], 'Error: The local database does not exist. Enable it with: dr14meter --enable_database'),
+    (True, ['bogus'], "Error: -q: invalid query 'bogus'. Type dr14meter -q for the list of queries."),
+    (True, ['top', 'ten'], "Error: -q top: 'ten' is not a number."),
 ])
 def test_query_errors(tmp_path, monkeypatch, db_exists, query, message):
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
@@ -53,8 +54,10 @@ def test_query_errors(tmp_path, monkeypatch, db_exists, query, message):
         db.touch()
     (tmp_path / 'dr14meter' / 'dr14.cfg').write_text(
         f'[database]\nenabled = False\npath = {db}\ncollection_dir = /\n')
-    r = run_cli('-q', query)
+    r = run_cli('-q', *query)
+    assert r.returncode == 1
     assert message in r.stderr
+    assert 'Traceback' not in r.stderr
     # it printed "Error: Error:" and the repr of the get_exe_name function
     assert 'Error: Error' not in r.stderr and '<function' not in r.stderr
 

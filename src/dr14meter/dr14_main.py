@@ -102,19 +102,20 @@ def run_analysis_opt(options, path_name):
 
 
 def parse_database_related(options):
+    """Run the database options; return the exit code if one ran, None otherwise."""
     if options.enable_database:
         enable_database()
-        return True
+        return 0
 
     if options.disable_database:
         enable_db(False)
         print_msg("The local DR database is disabled! ")
-        return True
+        return 0
 
     if options.dump_database:
         db = dr_database_singletone().get()
         db.dump()
-        return True
+        return 0
 
     if db_is_enabled():
         db = dr_database_singletone().get()
@@ -123,31 +124,36 @@ def parse_database_related(options):
         if not f:
             print_err("It seems that there is some problem with the db ... ")
             fix_problematic_database()
-            return True
+            return 0
 
     if options.query is not None:
 
         if not database_exists():
             print_err(f"The local database does not exist. Enable it with: {get_exe_name()} --enable_database")
-            return True
+            return 1
 
         if len(options.query) == 0:
             query_helper()
-            return True
+            return 0
 
         if options.query[0] not in ["help", "top", "top_alb",
                                     "worst", "worst_alb", "top_art",
                                     "hist", "evol", "codec"]:
 
             print_err(f"-q: invalid query '{options.query[0]}'. Type {get_exe_name()} -q for the list of queries.")
-            return True
+            return 1
+
+        bad = next((x for x in options.query[1:] if not x.isdigit()), None)
+        if bad is not None:
+            print_err(f"-q {options.query[0]}: '{bad}' is not a number.")
+            return 1
 
         table_code = database_exec_query(options)
 
         if table_code is not None:
             print_out(table_code)
 
-        return True
+        return 0
 
 
 def main():
@@ -166,8 +172,9 @@ def main():
     #print( options )
 
     # everything related to the database functionality
-    if parse_database_related(options):
-        return
+    db_exit_code = parse_database_related(options)
+    if db_exit_code is not None:
+        return db_exit_code
 
     try:
         options.report_prefix = get_report_prefix()
