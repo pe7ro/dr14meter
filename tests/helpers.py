@@ -15,7 +15,7 @@ import pytest
 SRC_DIR = pathlib.Path(__file__).resolve().parents[1] / 'src'
 
 RATE = 44100
-BLOCK = 3 * (RATE + 60)  # DR14 block length at 44.1 kHz, see compute_dr14()
+BLOCK = 132480  # DR14 block length at 44.1 kHz, see block_length()
 SECONDS = 20             # a multiple of the 1/75 s cue frame, so tracks split exactly
 SPIKE = 0.8
 
@@ -41,7 +41,7 @@ def spiky_sine(amplitude, channels=2, seconds=SECONDS):
     return numpy.repeat(y[:, None], channels, axis=1)
 
 
-def write_wav(path, y, sample_width=2, extensible=False):
+def write_wav(path, y, sample_width=2, extensible=False, rate=RATE):
     """A PCM WAV file. extensible=True writes the WAVE_FORMAT_EXTENSIBLE header that ffmpeg and
     many DAWs use for more than two channels or more than 16 bits; the wave module can't."""
     data = numpy.round(y * (2 ** (8 * sample_width - 1) - 1)).astype('<i4')
@@ -52,13 +52,13 @@ def write_wav(path, y, sample_width=2, extensible=False):
         with wave.open(str(path), 'wb') as w:
             w.setnchannels(channels)
             w.setsampwidth(sample_width)
-            w.setframerate(RATE)
+            w.setframerate(rate)
             w.writeframes(raw)
         return path
 
     bits, align = 8 * sample_width, channels * sample_width
     # extension: size, valid bits, channel mask (0: no speaker positions), PCM sub-format GUID
-    fmt = (struct.pack('<HHIIHHHHI', 0xFFFE, channels, RATE, RATE * align, align, bits, 22, bits, 0)
+    fmt = (struct.pack('<HHIIHHHHI', 0xFFFE, channels, rate, rate * align, align, bits, 22, bits, 0)
            + bytes.fromhex('0100000000001000800000aa00389b71'))
     body = (b'WAVE' + b'fmt ' + struct.pack('<I', len(fmt)) + fmt
             + b'data' + struct.pack('<I', len(raw)) + raw + b'\0' * (len(raw) % 2))

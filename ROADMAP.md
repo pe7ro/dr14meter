@@ -86,8 +86,6 @@ database. Still missing: reference files with values from the official meter.
 ## Ideas
 
 - EBU R128 / LUFS loudness next to DR (e.g. via `pyloudnorm` or ffmpeg's `ebur128` filter)
-- floating-point and RF64 (over 4 GB) `.wav` files: refused with an error now; read them
-  directly, or decode them through ffmpeg like the other formats
 - distinct exit codes: no audio found, ffmpeg missing, invalid path, …
 - TOML config instead of the INI `dr14.cfg`
 - replace `out_messages.py` with the `logging` module
@@ -108,7 +106,7 @@ Bugs in the current `master`.
 
 | Problem | Where |
 |---|---|
-| Non-WAV input is always decoded to 16-bit at 44.1 kHz, while WAV is read at its native format. Lossy files of loud masters decode to samples above full scale, which 16 bit clips: their DR reads low, often by 1 or 2, and their peak shows 0 dB. Resampling moves channel values by about 0.07 dB on average and up to 0.5 dB, which changes a track's DR now and then. See [Decoding audio](https://github.com/pe7ro/dr14meter/wiki/Decoding) | `audio_file_reader.py` `get_cmd_options` |
+| DSD files (`.dsf`, `.dff`) are measured at the rate ffmpeg decodes them to, 352.8 kHz for DSD64, with the noise their format puts above 20 kHz partly in the samples. Their values haven't been checked against reference results | `audio_file_reader.py` `ffmpeg_options` |
 | `--skip` may miss reports whose `report_prefix` has non-ASCII letters on HFS+ ("Mac OS Extended") drives: they list names decomposed (NFD), while the config is usually composed (NFC), and the match compares them as they are. The matching was probed with an NFD name on Linux; not tested on HFS+ | `dr14_utils.py` `find_report_files` |
 | `--tag` and the local database store a weighted DR (`--weight_album_by_length`, `--weight_channels_by_loudness`) like an official one, without saying it was weighted | `tagger.py`, `write_dr.py` |
 | The last block of a track leaves out the track's last sample. A track whose length is a multiple of the block length, or one sample more, gets an empty last block that still counts towards the loudest 20 %. Both change a result only in rare cases | `compute_dr14.py` `compute_dr` |

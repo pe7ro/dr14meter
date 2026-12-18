@@ -59,11 +59,41 @@ def normalize(y, ml=1.0):
 # compute the sha1 fingerprint of the track
 # Do not modify this function !!
 
+# tracks of more frames than this are hashed from every 100th frame
+SHA1_ALL_FRAMES = 44100 * 2
+
+
 def sha1_track_v1(y, ext_code=0, scale=None):
     """The track's hash in the local database: of the samples as floats, every 100th frame of
-    tracks over 2 s. With scale, y holds integer samples, hashed as y / float32(scale)."""
-    if y.shape[0] > 44100 * 2:
+    tracks over 2 s at 44.1 kHz (88200 frames). With scale, y holds integer samples, hashed as
+    y / float32(scale)."""
+    if y.shape[0] > SHA1_ALL_FRAMES:
         y = y[::100, :]
     if scale is not None:
         y = y / numpy.float32(scale)
     return hashlib.sha1(y + ext_code).hexdigest()
+
+
+class Sha1Frames:
+    """sha1_track_v1() of a track given block by block (floats with full scale 1), keeping only
+    the frames the hash needs."""
+
+    def __init__(self):
+        self.every_100th = []
+        self.all_frames = []
+        self.n = 0
+
+    def add(self, y):
+        self.every_100th.append(numpy.array(y[(-self.n) % 100::100]))
+        if self.all_frames is not None:
+            self.all_frames.append(numpy.array(y))
+        self.n += len(y)
+        if self.n > SHA1_ALL_FRAMES:
+            self.all_frames = None
+
+    def hexdigest(self, ext_code=0):
+        parts = self.all_frames if self.all_frames is not None else self.every_100th
+        if not parts:
+            return sha1_track_v1(numpy.zeros((0, 1), dtype=numpy.float32), ext_code)
+        y = numpy.concatenate(parts)
+        return hashlib.sha1(y + ext_code).hexdigest()

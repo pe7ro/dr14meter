@@ -5,10 +5,34 @@ Notable changes in each release. Versions up to 1.0.16 were released as
 
 ## Unreleased
 
-- Results are written to the local database on Windows with the default collection folder ("any",
-  stored as `/`): on Windows `/` was taken as the current drive's root, so no folder was in
-  it. A collection folder is now compared as a folder, not as the start of a path: `/music`
-  no longer takes in `/music2`.
+Values change in this version: the DR of most lossy files of loud masters goes up, and files
+that aren't at 44.1 kHz can move by one. See
+[Decoding audio](https://github.com/pe7ro/dr14meter/wiki/Decoding).
+
+- ffmpeg decodes files to 32-bit floating point at their own sample rate (`.wav` files are
+  still read directly). It decoded them to 16 bit at 44.1 kHz: lossy files of loud masters
+  decode to samples above full scale, which 16 bit clipped, so their DR read low, often by 1
+  or 2 and up to 3, and their peak showed 0 dB; files at other rates were resampled, which
+  moved channel values by up to 0.5 dB. The peak of a lossy file can now be above 0 dB.
+  16-bit lossless files at 44.1 kHz keep their DR.
+- A block is 132480 samples at 44.1 kHz, as before, and that length scaled to the rate at other
+  rates (144196 at 48 kHz), so blocks last equally long at every rate. `.wav` files at other
+  rates had blocks of exactly 3 s.
+- Integer samples are divided by 2^(bits−1) (32768 at 16 bit), the full scale of floating-point
+  samples; they were divided by 2^(bits−1)+1. Peak and RMS move by 0.0003 dB, DR doesn't change.
+- Tracks are measured block by block while they are decoded, instead of after decoding the
+  whole track: a worker needs about 65 MB at any track length and sample rate, less than
+  before. The analysis options (`--hist`, `--compress`, ...) still read the whole track.
+- 32- and 64-bit floating-point `.wav` files are read; RF64 files (WAV over 4 GB) and WAV files
+  with ADPCM, A-law or mu-law samples are decoded through ffmpeg. They were refused.
+- The local database identifies a track by a hash of its decoded samples, which changed with
+  the decoding: a track measured again is stored as a new track.
+- `--compress` clips samples above full scale when it writes the 16-bit result; they wrapped
+  around.
+- Results are written to the local database on Windows with the default collection folder
+  ("any", stored as `/`): on Windows `/` was taken as the current drive's root, so no folder
+  was in it. A collection folder is now compared as a folder, not as the start of a path:
+  `/music` no longer takes in `/music2`.
 
 ## 1.3.1 — 2026-12-18
 

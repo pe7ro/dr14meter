@@ -164,7 +164,8 @@ def wav_write(file_path, Fs, Y):
         wav_file.setparams((nchannels, sampwidth, framerate, nframes, comptype, compname))
 
         amplitude = 2.0 ** 16 - 1.0
-        Y_s = numpy.int16((amplitude / 2.0) * Y)
+        # decoded lossy files can go above full scale: clipped, so they don't wrap around
+        Y_s = numpy.int16((amplitude / 2.0) * numpy.clip(Y, -1.0, 1.0))
         Y_s = Y_s.tobytes()
 
         wav_file.writeframes(Y_s)

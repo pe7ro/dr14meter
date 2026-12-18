@@ -20,11 +20,12 @@ import concurrent.futures
 import os
 import pathlib
 
-from dr14meter.compute_dr14 import compute_dr, round_dr
+from dr14meter.compute_dr14 import DrMeasure, round_dr, to_float
+from dr14meter.audio_file_reader import DecodeError, open_stream
 from dr14meter.audio_track import AudioTrack, StructDuration
 from dr14meter.read_metadata import RetrieveMetadata, has_video_stream
 from dr14meter.write_dr import WriteDr, WriteDrExtended
-from dr14meter.audio_math import sha1_track_v1
+from dr14meter.audio_math import Sha1Frames
 from dr14meter.cue_sheet import CueSheet, CueParseError
 from dr14meter.dr14_config import get_collection_dir
 from dr14meter.dr14_global import min_dr
@@ -263,70 +264,67 @@ def with_captured_msgs(fn, *args, **kwargs):
         return fn(*args, **kwargs), lines
 
 
-def run_mp(full_file: pathlib.Path, at=None, weight_channels=False):
+def measure_track(file_name, start=None, end=None, weight_channels=False):
+    """Decode the file, or its part from start to end (seconds), and measure it block by block,
+    without holding the whole track: the result's fields, or None if it can't be decoded (the
+    reason printed with print_msg)."""
+    file_name = pathlib.Path(file_name)
+    if file_name.suffix.lower() not in AudioTrack.FORMATS:
+        return None
+    hash_frames = Sha1Frames()
+    try:
+        with open_stream(file_name, start, end) as stream:
+            measure = DrMeasure(stream.channels, stream.rate)
+            while True:
+                y = to_float(stream.read(measure.block_samples), stream.scale)
+                hash_frames.add(y)
+                if len(y) < measure.block_samples:
+                    measure.add_last(y)
+                    break
+                measure.add_block(y)
+    except DecodeError as exc:
+        print_msg(f'{file_name.name}: {exc}')
+        return None
 
-    if not at:
-        at = AudioTrack()
+    dr, dB_peak, dB_rms = measure.result(weight_channels)
     duration = StructDuration()
+    duration.set_samples(measure.n, stream.rate)
+    return {
+        'dr14': round_dr(dr),
+        'dr_unrounded': dr,
+        'dB_peak': dB_peak,
+        'dB_rms': dB_rms,
+        'duration': duration.to_str(),
+        'duration_sec': measure.n / stream.rate,
+        'channels': stream.channels,
+        'sha1': hash_frames.hexdigest(AudioTrack.ext_code(file_name)),
+        'fail': False,
+    }
 
-    if at.open(full_file):
-        dr, dB_peak, dB_rms = compute_dr(at.samples, at.Fs, duration, weight_channels, at.scale)
-        dr14 = round_dr(dr)
-        sha1 = sha1_track_v1(at.samples, at.get_file_ext_code(), at.scale)
 
-        print_msg(full_file.name + ": \t DR " + str(int(dr14)))
-        flush_msg()
-
-        return {
-            'file_name': full_file.name,
-            'path': str(full_file),
-            'dr14': dr14,
-            'dr_unrounded': dr,
-            'dB_peak': dB_peak,
-            'dB_rms': dB_rms,
-            'duration': duration.to_str(),
-            'duration_sec': at.time(),
-            'channels': at.channels,
-            'sha1': sha1,
-            'fail': False,
-        }
-    else:
+def run_mp(full_file: pathlib.Path, weight_channels=False):
+    res = measure_track(full_file, weight_channels=weight_channels)
+    if res is None:
         print_msg(f"- fail - {full_file}")
         return {
             'file_name': full_file.name,
             'fail': True,
         }
 
+    print_msg(full_file.name + ": \t DR " + str(int(res['dr14'])))
+    flush_msg()
+    return {'file_name': full_file.name, 'path': str(full_file), **res}
+
 
 def run_mp_cue(job, weight_channels=False):
     full_file, start, end, virtual_name = job
 
-    at = AudioTrack()
-    duration = StructDuration()
-
-    if at.open(full_file, start=start, end=end):
-        dr, dB_peak, dB_rms = compute_dr(at.samples, at.Fs, duration, weight_channels, at.scale)
-        dr14 = round_dr(dr)
-        sha1 = sha1_track_v1(at.samples, at.get_file_ext_code(), at.scale)
-
-        # printed by the caller, once all tracks are back, so the console
-        # output can stay in track order instead of thread-completion order
-        return {
-            'file_name': virtual_name,
-            'dr14': dr14,
-            'dr_unrounded': dr,
-            'dB_peak': dB_peak,
-            'dB_rms': dB_rms,
-            'duration': duration.to_str(),
-            'duration_sec': at.time(),
-            'channels': at.channels,
-            'sha1': sha1,
-            'fail': False,
-        }
-    else:
+    # printed by the caller, once all tracks are back, so the console
+    # output can stay in track order instead of thread-completion order
+    res = measure_track(full_file, start, end, weight_channels)
+    if res is None:
         return {
             'file_name': f"{virtual_name} [{full_file.name} {start}-{end}]",
             'fail': True,
         }
-
-
+    return {'file_name': virtual_name, **res}

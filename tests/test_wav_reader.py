@@ -11,8 +11,9 @@ import tempfile
 import numpy
 import pytest
 
-from dr14meter.audio_file_reader import (AudioFileReader, WavFormatError, WavInfo, pcm_to_float,
-                                         read_output, read_wav_header)
+from dr14meter import audio_file_reader
+from dr14meter.audio_file_reader import (DecodeError, FfmpegStream, WavFormatError, WavInfo, WavUnsupported,
+                                         open_stream, pcm_to_float, read_all, read_wav_header)
 from dr14meter.audio_track import AudioTrack
 from dr14meter.compute_dr14 import compute_dr14
 from helpers import RATE, SPIKE, TRACKS, requires_ffmpeg, spiky_sine, to_flac, write_wav
@@ -70,26 +71,50 @@ def test_sizes_unknown_as_on_a_pipe():
     assert info.data_size is None and info.data_offset == len(data) - len(SAMPLES)
 
 
-@pytest.mark.parametrize('data, message', [
-    (riff(fmt(bits=32, tag=3), chunk(b'data', SAMPLES)), 'floating-point samples are not supported'),
-    (riff(fmt(bits=32, subformat=FLOAT), chunk(b'data', SAMPLES)), 'floating-point samples'),
-    (riff(fmt(bits=4, tag=2), chunk(b'data', SAMPLES)), 'ADPCM samples'),
-    (riff(fmt(bits=64), chunk(b'data', SAMPLES)), '64-bit samples are not supported'),
-    (b'RF64' + bytes(40), 'RF64'),
-    (b'fLaC' + bytes(40), 'not a WAV file'),
-    (riff(fmt()), 'no data chunk'),
-    (riff(chunk(b'data', SAMPLES), fmt()), 'before the fmt chunk'),
+@pytest.mark.parametrize('bits', [32, 64])
+@pytest.mark.parametrize('subformat', [None, FLOAT])
+def test_floating_point(bits, subformat):
+    data = riff(fmt(bits=bits, tag=3, subformat=subformat), chunk(b'data', SAMPLES))
+    assert header(data) == WavInfo(2, RATE, bits // 8, len(data) - len(SAMPLES), len(SAMPLES), True)
+
+
+# what ffmpeg can decode goes to ffmpeg (WavUnsupported), the rest is an error of the file
+@pytest.mark.parametrize('data, message, unsupported', [
+    (riff(fmt(bits=16, tag=3), chunk(b'data', SAMPLES)), '16-bit floating-point samples are not supported', True),
+    (riff(fmt(bits=4, tag=2), chunk(b'data', SAMPLES)), 'ADPCM samples', True),
+    (riff(fmt(bits=64), chunk(b'data', SAMPLES)), '64-bit samples are not supported', True),
+    (b'RF64' + bytes(40), 'RF64', True),
+    (b'fLaC' + bytes(40), 'not a WAV file', False),
+    (riff(fmt()), 'no data chunk', False),
+    (riff(chunk(b'data', SAMPLES), fmt()), 'before the fmt chunk', False),
 ])
-def test_refused(data, message):
-    with pytest.raises(WavFormatError, match=message):
+def test_refused(data, message, unsupported):
+    with pytest.raises(WavFormatError, match=message) as exc:
         header(data)
+    assert isinstance(exc.value, WavUnsupported) == unsupported
+
+
+def test_header_from_a_pipe():
+    # ffmpeg's output can't seek: chunks before the data are skipped by reading them
+    data = riff(chunk(b'JUNK', b'abc'), fmt(), chunk(b'data', SAMPLES, size=UNKNOWN), size=UNKNOWN)
+
+    class Pipe(io.BytesIO):
+        def seekable(self):
+            return False
+
+        def seek(self, *args):
+            raise io.UnsupportedOperation('seek')
+
+    f = Pipe(data)
+    assert read_wav_header(f) == WavInfo(2, RATE, 2, len(data) - len(SAMPLES), None)
+    assert f.read() == SAMPLES
 
 
 def test_24_bit_samples():
     values = [-2 ** 23, -1, 0, 1, 2 ** 23 - 1, 12345]
     raw = b''.join(v.to_bytes(3, 'little', signed=True) for v in values)
     y = pcm_to_float(raw, 3, 2, 3)
-    numpy.testing.assert_array_equal(y, numpy.array(values).reshape(3, 2) / numpy.float32(2 ** 23 + 1))
+    numpy.testing.assert_array_equal(y, numpy.array(values).reshape(3, 2) / numpy.float32(2 ** 23))
 
 
 @pytest.mark.parametrize('channels', [1, 2, 6])
@@ -148,9 +173,40 @@ def test_wav_with_short_data_reads_what_is_there(tmp_path):
     assert track.Y.shape == (4, 2)
 
 
-def test_float_wav_fails_alone(tmp_path):
+@pytest.mark.parametrize('channels', [2, 6])
+@pytest.mark.parametrize('bits', [32, 64])
+def test_float_wav_reads_like_integer(tmp_path, channels, bits):
+    # read directly, without ffmpeg
+    y = spiky_sine(0.1, channels)
+    pcm = AudioTrack()
+    assert pcm.open(write_wav(tmp_path / 'pcm.wav', y))
     path = tmp_path / 'float.wav'
-    path.write_bytes(riff(fmt(bits=32, tag=3), chunk(b'data', SAMPLES)))
+    path.write_bytes(riff(fmt(channels, bits, tag=3, subformat=FLOAT if channels > 2 else None),
+                          chunk(b'data', pcm.Y.astype(f'<f{bits // 8}').tobytes())))
+    track = AudioTrack()
+    assert track.open(path)
+    assert track.scale is None and track.sample_width == bits // 8
+    numpy.testing.assert_array_equal(track.Y, pcm.Y)
+
+
+@requires_ffmpeg
+def test_rf64_wav_is_decoded_by_ffmpeg(tmp_path):
+    wav = write_wav(tmp_path / 'pcm.wav', spiky_sine(0.1))
+    rf64 = tmp_path / 'rf64.wav'
+    subprocess.run(['ffmpeg', '-v', 'error', '-i', str(wav), '-c:a', 'pcm_s16le', '-rf64', 'always', str(rf64)],
+                   check=True)
+    assert rf64.read_bytes()[:4] == b'RF64'
+    pcm, track = AudioTrack(), AudioTrack()
+    assert pcm.open(wav) and track.open(rf64)
+    numpy.testing.assert_array_equal(track.Y, pcm.Y)
+
+
+def test_unsupported_wav_without_ffmpeg_fails_alone(tmp_path, monkeypatch):
+    monkeypatch.setattr(audio_file_reader, 'get_ffmpeg_cmd', lambda: str(tmp_path / 'no-ffmpeg'))
+    path = tmp_path / 'adpcm.wav'
+    path.write_bytes(riff(fmt(bits=4, tag=2), chunk(b'data', SAMPLES)))
+    with pytest.raises(DecodeError, match='cannot run'):
+        open_stream(path)
     assert not AudioTrack().open(path)
 
 
@@ -164,10 +220,11 @@ def test_decoding_needs_no_temp_files(tmp_path, monkeypatch):
     assert track.Y.shape == (len(spiky_sine(0.1)), 6)
 
 
-def test_missing_ffmpeg_fails_the_file(tmp_path):
-    reader = AudioFileReader()
-    reader._AudioFileReader__ffmpeg_cmd = str(tmp_path / 'no-ffmpeg')
-    assert not reader.read_audio_file_new(tmp_path / 'x.flac', AudioTrack())
+def test_missing_ffmpeg_fails_the_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(audio_file_reader, 'get_ffmpeg_cmd', lambda: str(tmp_path / 'no-ffmpeg'))
+    path = tmp_path / 'x.flac'
+    path.write_bytes(b'fLaC')
+    assert not AudioTrack().open(path)
 
 
 @requires_ffmpeg
@@ -177,12 +234,61 @@ def test_undecodable_file_fails_alone(tmp_path):
     assert not AudioTrack().open(path)
 
 
-def test_read_output_with_much_on_stderr():
+def python_decoder(tmp_path, wav_bytes, stderr=0, exit_code=0):
+    """A command that writes stderr bytes to its error output, then wav_bytes to its standard
+    output, then exits with exit_code: ffmpeg's part, as FfmpegStream sees it."""
+    out = tmp_path / 'out.wav'
+    out.write_bytes(wav_bytes)
+    code = (f"import sys; sys.stderr.write('e' * {stderr} + '\\nboom'); sys.stderr.flush(); "
+            f"sys.stdout.buffer.write(open({str(out)!r}, 'rb').read()); sys.exit({exit_code})")
+    return [sys.executable, '-c', code]
+
+
+FLOATS = numpy.arange(-1, 1, 1 / 2 ** 19, dtype='<f4').reshape(-1, 2)  # 4 MB
+
+
+def float_wav(y):
+    return riff(fmt(y.shape[1], 32, tag=3), chunk(b'data', y.tobytes(), size=UNKNOWN), size=UNKNOWN)
+
+
+def test_stream_with_much_on_stderr(tmp_path):
     # more than a pipe holds on stderr before any stdout: a reader that only read stdout would
     # wait for ffmpeg, and ffmpeg for it
-    code = "import sys; sys.stderr.write('e' * 300000); sys.stderr.flush(); sys.stdout.buffer.write(b'x' * 3000000)"
-    proc = subprocess.Popen([sys.executable, '-c', code], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    with proc:
-        out, err = read_output(proc)
-    assert proc.returncode == 0
-    assert out == b'x' * 3000000 and err == b'e' * 300000
+    with FfmpegStream(python_decoder(tmp_path, float_wav(FLOATS), stderr=300000)) as stream:
+        assert (stream.channels, stream.rate, stream.scale) == (2, RATE, None)
+        y = read_all(stream, 100000)
+    numpy.testing.assert_array_equal(y, FLOATS)
+
+
+def test_stream_reads_blocks(tmp_path):
+    with FfmpegStream(python_decoder(tmp_path, float_wav(FLOATS))) as stream:
+        sizes = []
+        while True:
+            y = stream.read(200000)
+            sizes.append(len(y))
+            if len(y) < 200000:
+                break
+    assert sizes == [200000, 200000, len(FLOATS) - 400000]
+
+
+def test_decoder_failing_after_its_output_fails_the_track(tmp_path):
+    with pytest.raises(DecodeError, match='could not decode it: boom'):
+        with FfmpegStream(python_decoder(tmp_path, float_wav(FLOATS), exit_code=1)) as stream:
+            read_all(stream)
+
+
+def test_decoder_failing_before_its_output(tmp_path):
+    with pytest.raises(DecodeError, match='could not decode it: boom'):
+        FfmpegStream(python_decoder(tmp_path, b'', exit_code=1))
+
+
+def test_decoder_writing_integers_is_refused(tmp_path):
+    with pytest.raises(DecodeError, match='unexpected output.*16-bit samples instead of 32-bit floats'):
+        FfmpegStream(python_decoder(tmp_path, riff(fmt(), chunk(b'data', SAMPLES))))
+
+
+def test_stream_left_early_stops_the_decoder(tmp_path):
+    with FfmpegStream(python_decoder(tmp_path, float_wav(FLOATS), exit_code=1)) as stream:
+        stream.read(10)
+        proc = stream._proc
+    assert proc.returncode is not None

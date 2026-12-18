@@ -18,8 +18,12 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import pathlib
+import time
+
 import numpy
-from dr14meter.audio_file_reader import WavFileReader, AudioFileReader
+
+from dr14meter.audio_file_reader import DecodeError, open_stream, read_all
+from dr14meter.out_messages import dr14_log_info, print_msg
 
 
 class AudioTrack:
@@ -44,8 +48,15 @@ class AudioTrack:
         ext = pathlib.Path(path).suffix.lower()
         return ext in AudioTrack.FORMATS and (include_video or ext not in AudioTrack.VIDEO_FORMATS)
 
+    @staticmethod
+    def ext_code(path):
+        """The extension's number, part of the track's hash in the local database; -1 if it isn't
+        a known extension."""
+        ext = pathlib.Path(path).suffix.lower()
+        return AudioTrack.FORMATS.index(ext) if ext in AudioTrack.FORMATS else -1
+
     def __init__(self):
-        self.set_samples(numpy.array([]), 1)
+        self.set_samples(numpy.array([]), None)
         # e.g. 44100
         self.Fs = 0
         self.channels = 0
@@ -53,16 +64,17 @@ class AudioTrack:
         self._ext = -1
 
     def set_samples(self, samples, scale):
-        """The decoded samples, an array (frames, channels) of integers whose full scale is
-        scale."""
+        """The decoded samples, an array (frames, channels): integers whose full scale is scale,
+        or floats with full scale 1 if scale is None."""
         self.samples = samples
         self.scale = scale
         self._y = None
 
     @property
     def Y(self):
-        """The samples as floats with full scale 1, converted on first use: measuring the DR
-        works on the integers and doesn't need them."""
+        """The samples as floats with full scale 1."""
+        if self.scale is None:
+            return self.samples
         if self._y is None:
             self._y = self.samples / numpy.float32(self.scale)
         return self._y
@@ -73,34 +85,30 @@ class AudioTrack:
     def get_file_ext_code(self):
         return self._ext
 
-    def read_track_new(self, file_name, target, start=None, end=None):
-        ext = file_name.suffix.lower()
-
-        if ext not in AudioTrack.FORMATS:
-            return False
-
-        if ext == '.wav':
-            af = WavFileReader()
-        else:
-            af = AudioFileReader()
-
-        self._ext = AudioTrack.FORMATS.index(ext)
-        ret_f = af.read_audio_file_new(file_name, target, start, end)
-        return ret_f
-
     def open(self, file_name: pathlib.Path, start=None, end=None):
         """Read the whole file, or, if start/end (seconds) are given, only that
         time range -- used to carve a single track out of a cue-sheet image."""
         file_name = pathlib.Path(file_name)
 
-        self.set_samples(numpy.array([]), 1)
+        self.set_samples(numpy.array([]), None)
         self.Fs = 0
         self.channels = 0
 
-        if not file_name.exists():
+        if not file_name.exists() or file_name.suffix.lower() not in AudioTrack.FORMATS:
             return False
 
-        return self.read_track_new(file_name, self, start, end)
+        time_a = time.time_ns()
+        try:
+            with open_stream(file_name, start, end) as stream:
+                samples = read_all(stream)
+        except DecodeError as exc:
+            print_msg(f'{file_name.name}: {exc}')
+            return False
+        self.channels, self.Fs, self.sample_width = stream.channels, stream.rate, stream.sample_width
+        self.set_samples(samples, stream.scale)
+        self._ext = AudioTrack.ext_code(file_name)
+        dr14_log_info(f"AudioTrack.open: Clock: {(time.time_ns() - time_a) / 1e9:2.8f}s")
+        return True
 
 
 class StructDuration:

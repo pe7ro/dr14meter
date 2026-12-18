@@ -2,14 +2,15 @@
 """DR values, decoding and folder scans."""
 
 import math
+import subprocess
 
 import numpy
 import pytest
 
 from dr14meter.audio_track import AudioTrack
 from dr14meter.audio_math import sha1_track_v1
-from dr14meter.compute_dr14 import compute_dr, compute_dr14, round_dr
-from dr14meter.dynamic_range_meter import DynamicRangeMeter
+from dr14meter.compute_dr14 import block_length, compute_dr, compute_dr14, round_dr
+from dr14meter.dynamic_range_meter import DynamicRangeMeter, measure_track
 from helpers import ALBUM_DR, BLOCK, RATE, SPIKE, TRACKS, requires_ffmpeg, spiky_sine, to_flac, write_wav
 
 
@@ -118,8 +119,8 @@ def test_album_mean_on_a_half_rounds_up():
 
 @pytest.mark.parametrize('dtype, scale', [(numpy.int16, 2 ** 15 + 1), (numpy.int8, 2 ** 8 + 1)])
 def test_integer_samples_measure_like_floats(dtype, scale):
-    # the DR is computed on the decoded integers, without a float copy: the peak is the same
-    # float32 value, the sums are exact instead of rounded, and the hash is unchanged
+    # integer samples are measured block by block as floats: the same values as the whole
+    # track's floats, and the same hash
     rng = numpy.random.default_rng(1)
     info = numpy.iinfo(dtype)
     samples = rng.integers(info.min, info.max, (25 * RATE + 7, 2), endpoint=True).astype(dtype)
@@ -140,3 +141,69 @@ def test_wide_integer_samples_measure_like_floats():
     samples = (spiky_sine(0.5) * 2 ** 31 * 0.99).astype(numpy.int32)
     scale = 2 ** 31 + 1
     assert compute_dr(samples, RATE, scale=scale) == compute_dr(samples / numpy.float32(scale), RATE)
+
+
+@pytest.mark.parametrize('rate, samples', [(44100, 132480), (48000, 144196), (88200, 264960),
+                                           (96000, 288392), (192000, 576784), (8000, 24033)])
+def test_block_length_scales_with_the_rate(rate, samples):
+    # 3 s at 44.1 kHz plus 60 samples a second, scaled to the rate
+    assert block_length(rate) == samples
+
+
+def spiky_sine_at(rate, amplitude, frames, channels=2):
+    """spiky_sine() at another rate: the spikes in the 2nd and 4th block."""
+    block = block_length(rate)
+    y = amplitude * numpy.sin(2 * numpy.pi * 1000.0 * numpy.arange(frames) / rate)
+    y[block + 1000] = SPIKE
+    y[3 * block + 1000] = SPIKE
+    return numpy.repeat(y[:, None], channels, axis=1)
+
+
+@pytest.mark.parametrize('ext', ['.wav', pytest.param('.flac', marks=requires_ffmpeg)])
+@pytest.mark.parametrize('rate', [44100, 48000])
+@pytest.mark.parametrize('blocks, extra', [(5, 0), (5, 1), (5, 777), (0, 50000), (0, 1)])
+def test_streamed_measure_equals_the_whole_track(tmp_path, ext, rate, blocks, extra):
+    # block by block: the same DR, peak, RMS and hash as measuring the whole decoded track,
+    # also when the track fills its blocks exactly or is shorter than one
+    frames = blocks * block_length(rate) + extra
+    rng = numpy.random.default_rng(blocks + extra)
+    y = rng.uniform(-0.3, 0.3, (frames, 2)) * numpy.linspace(0.1, 1, frames)[:, None]
+    if blocks:
+        y[block_length(rate) + 5] = 0.9
+    path = write_wav(tmp_path / 't.wav', y, rate=rate)
+    if ext == '.flac':
+        path = to_flac(path, tmp_path / 't.flac')
+
+    track = AudioTrack()
+    assert track.open(path)
+    assert track.Fs == rate and len(track.samples) == frames
+    dr, peak, rms = compute_dr(track.samples, track.Fs, scale=track.scale)
+    res = measure_track(path)
+    assert (res['dr_unrounded'], res['dB_peak'], res['dB_rms']) == (dr, peak, rms)
+    assert res['sha1'] == sha1_track_v1(track.samples, track.get_file_ext_code(), track.scale)
+    assert res['duration_sec'] == frames / rate and res['channels'] == 2
+
+
+@requires_ffmpeg
+@pytest.mark.parametrize('title, amplitude, expected_dr', TRACKS)
+def test_flac_is_measured_at_its_own_rate(tmp_path, title, amplitude, expected_dr):
+    # 48 kHz isn't resampled to 44.1 kHz, and its blocks are 144196 samples long
+    y = spiky_sine_at(48000, amplitude, 20 * 48000)
+    flac = to_flac(write_wav(tmp_path / 't.wav', y, rate=48000), tmp_path / 't.flac')
+    track = AudioTrack()
+    assert track.open(flac) and track.Fs == 48000
+    res = measure_track(flac)
+    assert res['dr14'] == expected_dr
+    assert res['dB_peak'] == pytest.approx(20 * math.log10(SPIKE), abs=0.01)
+    assert res['duration_sec'] == 20
+
+
+@requires_ffmpeg
+def test_lossy_peaks_above_full_scale_are_kept(tmp_path):
+    # a lossy encoder's square wave overshoots full scale; 16-bit decoding clipped it at 0 dB
+    m4a = tmp_path / 'square.m4a'
+    subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                    'aevalsrc=0.9*sgn(sin(2*PI*220*t)):s=44100:d=8', '-ac', '2', '-c:a', 'aac', '-b:a', '128k',
+                    str(m4a)], check=True)
+    res = measure_track(m4a)
+    assert res['dB_peak'] > 0.3
