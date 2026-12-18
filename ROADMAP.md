@@ -80,8 +80,8 @@ Later:
 ### Automated tests
 
 `tests/test_*.py` (pytest) check DR values on synthetic audio whose DR follows from the
-definition, decoding, folder scans, cue sheets and the command line. Still missing: reference
-files with values from the official meter, and tests for `--tag` and the local database.
+definition, decoding, folder scans, cue sheets, the command line, `--tag` and the local
+database. Still missing: reference files with values from the official meter.
 
 ## Ideas
 
@@ -108,18 +108,8 @@ Bugs in the current `master`.
 
 | Problem | Where |
 |---|---|
-| 8-bit WAV is read as signed and scaled by 2^8+1; 8-bit WAV is unsigned and the scale should be 2^7 | `audio_file_reader.py` `pcm_to_float` |
-| Non-WAV input is always resampled to 44.1 kHz/16-bit, while WAV is read at its native format | `audio_file_reader.py` `get_cmd_options` |
+| Non-WAV input is always decoded to 16-bit at 44.1 kHz, while WAV is read at its native format. Lossy files of loud masters decode to samples above full scale, which 16 bit clips: their DR reads low, often by 1 or 2, and their peak shows 0 dB. Resampling moves channel values by about 0.07 dB on average and up to 0.5 dB, which changes a track's DR now and then. See [Decoding audio](https://github.com/pe7ro/dr14meter/wiki/Decoding) | `audio_file_reader.py` `get_cmd_options` |
 | `--skip` may miss reports whose `report_prefix` has non-ASCII letters on HFS+ ("Mac OS Extended") drives: they list names decomposed (NFD), while the config is usually composed (NFC), and the match compares them as they are. The matching was probed with an NFD name on Linux; not tested on HFS+ | `dr14_utils.py` `find_report_files` |
-| `-q` errors (no database, unknown query) exit with 0 | `dr14_main.py` `parse_database_related` |
-| Writing to the local database crashes: `track_unreadable_failure()` calls `.name` on a string | `read_metadata.py`, `write_dr.py` `write_to_local_dr_database` |
-| The Windows line ending is `\n\r` (reversed), and text mode adds another `\r` | `table.py` `Table.nl` |
-| Report files use the locale encoding; non-ASCII titles may fail on Windows ("Could not write the report") | `dynamic_range_meter.py` `fwrite_dr` |
-| `ExtendedTextTable`: the title-padding condition is inverted, so separator lines grow with every title (`--query` output) | `table.py` `ExtendedTextTable._update_col_sz` |
-| `ExtendedTextTable` `col_cnt` setter: typo `self.col_sz` and swapped branches; more than 5 columns raises AttributeError (`--query`) | `table.py` `ExtendedTextTable.set_col_cnt` |
 | `--tag` and the local database store a weighted DR (`--weight_album_by_length`, `--weight_channels_by_loudness`) like an official one, without saying it was weighted | `tagger.py`, `write_dr.py` |
-| `--tag`: `.wav`, `.ac3` and `.wma` raise an exception that aborts the run; `.wv`, `.dsf`, `.dff` and `.oga` aren't supported | `tagger.py` |
-| `--compress` writes its result next to the input file, not into the temp directory as intended (the absolute input path wins the path join) | `audio_analysis.py` `AudioCompressor.virt_compute` |
-| The config directory is created with `os.mkdir`, which fails if `$XDG_CONFIG_HOME` (or `~/.config`) doesn't exist yet | `dr14_config.py` `get_config_directory` |
-| `--hist`, `--compress` and the other analysis options crash if ffprobe is missing or can't read the file (only needed for the track title) | `audio_analysis.py` `AudioAnalysis.compute_track` |
 | The last block of a track leaves out the track's last sample. A track whose length is a multiple of the block length, or one sample more, gets an empty last block that still counts towards the loudest 20 %. Both change a result only in rare cases | `compute_dr14.py` `compute_dr` |
+| `-q` queries list only tracks and albums that have an artist (inner joins on the artist tables) | `database/query.py` |

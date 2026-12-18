@@ -3,6 +3,36 @@
 Notable changes in each release. Versions up to 1.0.16 were released as
 [dr14_t.meter](https://github.com/simon-r/dr14_t.meter) by Simone Riva.
 
+## Unreleased
+
+- The config folder is created with its parents: the first run stopped with an error when
+  `$XDG_CONFIG_HOME` (or `~/.config`) didn't exist yet.
+- 8-bit `.wav` files are read as the unsigned samples they are, with full scale 2^7; they were
+  read as signed and gave DR0. Their DR, peak and RMS change, and so does their hash in the
+  local database.
+- `--tag` no longer aborts the run on `.wav`, `.wma` or `.ac3` files. It writes the DR into
+  every format whose tags mutagen can write: WAV, AIFF, WMA, WavPack and `.oga` files are
+  tagged too. A file whose format has no tags (AC3, WebM, Matroska, ...) gets a message, and the
+  run goes on.
+- `--tag` on `.m4a` and `.mp4` files writes the DR as a freeform `----:com.apple.iTunes:DR`
+  item, the usual form of a custom MP4 tag. It was written as an item named `DR\0\0`, which
+  tag readers don't recognize.
+- `--tag` with `--files_list` tags each file in its own folder; it looked for the files in the
+  root folder.
+- Without mutagen, `--tag` says that mutagen is needed instead of stopping with an ImportError.
+- Writing to the local database no longer crashes.
+- `-q` errors exit with 1: no database, an unknown query, and a limit that isn't a number
+  (`-q top ten`, which raised a traceback). They exited with 0.
+- `-q` tables: the separator lines fit the title instead of widening the columns, and queries
+  with more than five columns no longer fail.
+- Report files are written in UTF-8 on every system. On Windows they used the locale's code
+  page, so a title outside it failed with "Could not write the report".
+- Reports and console tables end their lines with `\r\n` on Windows; they ended with `\r\n\r`.
+- `--compress` writes its result into the temporary folder, as intended; it wrote next to the
+  input file.
+- `--hist`, `--compress` and the other analysis options work without ffprobe, or with a file
+  ffprobe can't read; they only lack the track title then.
+
 ## 1.3.0 — 2026-12-17
 
 - Fixed files with more than two channels, and `.wav` files with a `WAVE_FORMAT_EXTENSIBLE`
