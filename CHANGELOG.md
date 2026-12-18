@@ -3,7 +3,7 @@
 Notable changes in each release. Versions up to 1.0.16 were released as
 [dr14_t.meter](https://github.com/simon-r/dr14_t.meter) by Simone Riva.
 
-## Unreleased
+## 1.3.1 — 2026-12-18
 
 - The config folder is created with its parents: the first run stopped with an error when
   `$XDG_CONFIG_HOME` (or `~/.config`, on Windows `%USERPROFILE%\.config`) didn't exist yet.
