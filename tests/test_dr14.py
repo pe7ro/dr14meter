@@ -166,6 +166,8 @@ def test_streamed_measure_equals_the_whole_track(tmp_path, ext, rate, blocks, ex
     # block by block: the same DR, peak, RMS and hash as measuring the whole decoded track,
     # also when the track fills its blocks exactly or is shorter than one
     frames = blocks * block_length(rate) + extra
+    if ext == '.flac' and frames < 16:
+        pytest.skip("ffmpeg 9's FLAC encoder refuses blocks of fewer than 16 samples")
     rng = numpy.random.default_rng(blocks + extra)
     y = rng.uniform(-0.3, 0.3, (frames, 2)) * numpy.linspace(0.1, 1, frames)[:, None]
     if blocks:
@@ -199,11 +201,26 @@ def test_flac_is_measured_at_its_own_rate(tmp_path, title, amplitude, expected_d
 
 
 @requires_ffmpeg
-def test_lossy_peaks_above_full_scale_are_kept(tmp_path):
-    # a lossy encoder's square wave overshoots full scale; 16-bit decoding clipped it at 0 dB
-    m4a = tmp_path / 'square.m4a'
-    subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
-                    'aevalsrc=0.9*sgn(sin(2*PI*220*t)):s=44100:d=8', '-ac', '2', '-c:a', 'aac', '-b:a', '128k',
-                    str(m4a)], check=True)
-    res = measure_track(m4a)
-    assert res['dB_peak'] > 0.3
+def test_samples_above_full_scale_are_kept(tmp_path):
+    # lossy decoders give samples above full scale for loud masters; 16-bit decoding clipped
+    # them at 0 dB. Floating-point samples of 1.5 in a format that goes through ffmpeg, so the
+    # test doesn't depend on how far an encoder overshoots.
+    y = spiky_sine(0.5)
+    y[BLOCK + 1000] = y[3 * BLOCK + 1000] = 1.5
+    wav = tmp_path / 'float.wav'
+    wav.write_bytes(float_wav_bytes(y))
+    w64 = tmp_path / 'float.w64'
+    subprocess.run(['ffmpeg', '-v', 'error', '-i', str(wav), '-c:a', 'pcm_f32le', str(w64)], check=True)
+    res = measure_track(w64)
+    assert res['dB_peak'] == pytest.approx(20 * math.log10(1.5), abs=1e-4)
+    assert res['dr14'] == round_dr(20 * math.log10(1.5 / 0.5))
+
+
+def float_wav_bytes(y):
+    """A WAV file of 32-bit floating-point samples y, an array (frames, channels)."""
+    import struct
+    data = y.astype('<f4').tobytes()
+    channels = y.shape[1]
+    fmt = struct.pack('<HHIIHH', 3, channels, RATE, RATE * 4 * channels, 4 * channels, 32)
+    body = b'WAVE' + b'fmt ' + struct.pack('<I', len(fmt)) + fmt + b'data' + struct.pack('<I', len(data)) + data
+    return b'RIFF' + struct.pack('<I', len(body)) + body
