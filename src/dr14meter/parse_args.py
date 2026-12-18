@@ -21,6 +21,17 @@
 import argparse
 
 
+TABLE_LETTERS = 'htbwal'
+
+
+def table_letters(value):
+    """-t's value: one or more of TABLE_LETTERS."""
+    if not value or any(c not in TABLE_LETTERS for c in value):
+        raise argparse.ArgumentTypeError(
+            f"invalid choice: {value!r} (use one or more of {', '.join(TABLE_LETTERS)})")
+    return value
+
+
 def parse_args():
     desc = "Compute the DR14 value of the audio files according to the algorithm "
     desc = desc + "described by the Pleasurize Music Foundation "
@@ -71,10 +82,18 @@ def parse_args():
 
     parser.add_argument("-t", "--tables",
                         action="store",
-                        choices='htbwa',
+                        type=table_letters,
                         dest="out_tables",
                         default="t",
-                        help="Select the output files to be written. h=html t=text b=bbcode w=mediawiki a=all_formats")
+                        help="Select the output files to be written, one or more letters: h=html t=text "
+                             "b=bbcode w=mediawiki a=all four, l=loudness report (dr14-loudness.txt, "
+                             "measures the loudness). E.g. -t tl")
+
+    parser.add_argument("--loudness",
+                        action="store_true",
+                        dest="loudness",
+                        help="Measure each track's integrated loudness (LUFS) and loudness range (LRA, "
+                             "EBU R128) too, and add them to the reports")
 
     parser.add_argument("-f", "--file",
                         action='store_true',

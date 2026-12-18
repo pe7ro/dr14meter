@@ -23,6 +23,12 @@ that aren't at 44.1 kHz can move by one. See
 - Tracks are measured block by block while they are decoded, instead of after decoding the
   whole track: a worker needs about 65 MB at any track length and sample rate, less than
   before. The analysis options (`--hist`, `--compress`, ...) still read the whole track.
+- `--loudness` measures each track's integrated loudness (LUFS) and loudness range (LRA)
+  after EBU R128 and adds them as two columns to the reports, with a line for all tracks
+  together below the DR value. `-t l` writes them into a report of their own,
+  `dr14-loudness.txt`, and leaves the DR reports as they are. Without these options the reports
+  keep their layout.
+- `-t` takes several letters: `-t tl` writes the text report and the loudness report.
 - 32- and 64-bit floating-point `.wav` files are read; RF64 files (WAV over 4 GB) and WAV files
   with ADPCM, A-law or mu-law samples are decoded through ffmpeg. They were refused.
 - The local database identifies a track by a hash of its decoded samples, which changed with

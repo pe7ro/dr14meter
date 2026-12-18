@@ -85,7 +85,7 @@ database. Still missing: reference files with values from the official meter.
 
 ## Ideas
 
-- EBU R128 / LUFS loudness next to DR (e.g. via `pyloudnorm` or ffmpeg's `ebur128` filter)
+- true peak (dBTP) next to the loudness values of `--loudness`
 - distinct exit codes: no audio found, ffmpeg missing, invalid path, …
 - TOML config instead of the INI `dr14.cfg`
 - replace `out_messages.py` with the `logging` module

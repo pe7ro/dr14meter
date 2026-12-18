@@ -52,7 +52,8 @@ def scan_files_list(input_file, options, out_dir):
         files_list.append(os.path.abspath(line.rstrip()))
 
     # the files were named explicitly, so videos among them are measured too
-    dr = DynamicRangeMeter(options.weight_album, options.weight_channels, include_video=True)
+    dr = DynamicRangeMeter(options.weight_album, options.weight_channels, include_video=True,
+                           loudness=measures_loudness(options))
     dr.write_to_local_db(config.db_is_enabled())
 
     cpu = 1 if options.disable_multithread else get_thread_cnt()
@@ -91,7 +92,8 @@ def scan_dir_list(subdirlist, options, out_dir):
             x = find_report_files(cur_dir, options.report_prefix)
             if len(x) > 0:
                 return cur_dir, f'# Skipping "{cur_dir}", because {[a.name for a in x]} found.', None, None
-        dr = DynamicRangeMeter(options.weight_album, options.weight_channels, options.include_video)
+        dr = DynamicRangeMeter(options.weight_album, options.weight_channels, options.include_video,
+                               measures_loudness(options))
         dr.write_to_local_db(config.db_is_enabled())
         return cur_dir, None, dr, dr.queue_scan(pool, cur_dir)
 
@@ -142,9 +144,17 @@ def scan_dir_list(subdirlist, options, out_dir):
 
 def find_report_files(directory, prefix):
     pattern = re.compile(re.escape(prefix) + r'DR-?[0-9]+\.txt')
-    # Keep recognizing legacy text reports after the configured prefix changes.
+    # Keep recognizing legacy text reports after the configured prefix changes. A loudness
+    # report (-t l) is not a DR report.
+    loudness_reports = {f'{prefix}loudness.txt', 'dr14-loudness.txt'}
     return [p for p in directory.glob('*.txt')
-            if p.is_file() and (p.name.startswith('dr14') or pattern.fullmatch(p.name))]
+            if p.is_file() and p.name not in loudness_reports
+            and (p.name.startswith('dr14') or pattern.fullmatch(p.name))]
+
+
+def measures_loudness(options):
+    """--loudness, or -t l, which writes the loudness report."""
+    return options.loudness or 'l' in options.out_tables
 
 
 def get_thread_cnt():
@@ -160,6 +170,9 @@ def write_results(dr, options, out_dir, cur_dir):
     full_out_dir = os.path.join(cur_dir) if out_dir is None else out_dir
 
     print_msg("DR = " + str(dr.dr14))
+    if dr.album_loudness is not None:
+        lufs, lra = dr.album_loudness
+        print_msg(f"Loudness = {lufs:.1f} LUFS, LRA {lra:.1f} LU")
 
     if not (os.access(full_out_dir, os.W_OK)):
         print_msg("--------------------------------------------------------------- ")
@@ -199,6 +212,14 @@ def write_results(dr, options, out_dir, cur_dir):
                 out_list += " %s " % file_name
             else:
                 failed = True
+
+    if 'l' in options.out_tables:
+        file_name = f"{options.report_prefix}loudness.txt"
+        if dr.fwrite_dr(os.path.join(full_out_dir, file_name), TextTable(), append=options.append,
+                        loudness_report=True):
+            out_list += " %s " % file_name
+        else:
+            failed = True
 
     print_msg("")
     if out_list:

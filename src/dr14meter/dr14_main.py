@@ -28,7 +28,7 @@ import numpy
 from dr14meter.parse_args import parse_args
 from dr14meter.dynamic_range_meter import DynamicRangeMeter
 from dr14meter.dr14_global import get_exe_name, dr14_version
-from dr14meter.dr14_utils import  scan_dir_list, scan_files_list
+from dr14meter.dr14_utils import measures_loudness, scan_dir_list, scan_files_list
 from dr14meter.out_messages import print_err, print_msg, print_out, set_quiet_msg, init_log
 from dr14meter.dr14_config import enable_db, db_is_enabled, database_exists, get_report_prefix, get_include_video
 from dr14meter.database.database import dr_database_singletone
@@ -221,7 +221,8 @@ def main():
         return 0
 
     if options.scan_file:
-        dr = DynamicRangeMeter(options.weight_album, options.weight_channels)
+        dr = DynamicRangeMeter(options.weight_album, options.weight_channels,
+                               loudness=measures_loudness(options))
 
         dr.write_to_local_db(db_is_enabled())
 
@@ -233,6 +234,10 @@ def main():
             print_out(f"DR      = {dr.res_list[0]['dr14']}" + (" (weighted)" if dr.weighted else ""))
             print_out(f"Peak dB = {dr.res_list[0]['dB_peak']:.2f}")
             print_out(f"Rms dB  = {dr.res_list[0]['dB_rms']:.2f}")
+            if dr.loudness:
+                lufs, lra = dr.res_list[0]['lufs'], dr.res_list[0]['lra']
+                print_out("LUFS    = " + ("-" if lufs is None else f"{lufs:.1f}"))
+                print_out("LRA LU  = " + ("-" if lra is None else f"{lra:.1f}"))
             return 0
         else:
             print_msg("Error: invalid audio file")

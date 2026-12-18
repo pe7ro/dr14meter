@@ -28,6 +28,7 @@ from typing import NamedTuple, Optional
 import numpy
 
 from dr14meter.dr14_global import get_ffmpeg_cmd
+from dr14meter.loudness import Ebur128Log
 
 try:
     import fcntl
@@ -249,10 +250,12 @@ class WavFileStream(PcmStream):
         self._f.close()
 
 
-def ffmpeg_options(file_name, start=None, end=None):
+def ffmpeg_options(file_name, start=None, end=None, loudness=False):
     """ffmpeg's arguments for decoding file_name, from start to end (seconds), to 32-bit
-    floating-point samples at the file's own rate, as WAV on its standard output."""
-    opts = ['-nostdin', '-v', 'error']
+    floating-point samples at the file's own rate, as WAV on its standard output. With loudness
+    the ebur128 filter measures the loudness on the way, logging it every 100 ms and in a
+    summary at the end (at -v info, so ffmpeg's other information comes along)."""
+    opts = ['-nostdin', '-hide_banner', '-nostats', '-v', 'info'] if loudness else ['-nostdin', '-v', 'error']
 
     # -ss/-to as *input* options (before -i) seek/trim the source file itself,
     # which is what we need to carve a single track out of a cue-sheet image.
@@ -263,18 +266,24 @@ def ffmpeg_options(file_name, start=None, end=None):
 
     # floating point, so samples of lossy files above full scale aren't clipped. +bitexact and
     # -map_metadata -1 keep the encoder name and tags out of the header.
-    opts += ['-i', str(file_name), '-map_metadata', '-1', '-c:a', 'pcm_f32le',
-             '-fflags', '+bitexact', '-f', 'wav', 'pipe:1']
+    opts += ['-i', str(file_name), '-map_metadata', '-1']
+    if loudness:
+        # it passes the samples through unchanged
+        opts += ['-af', 'ebur128=framelog=info']
+    opts += ['-c:a', 'pcm_f32le', '-fflags', '+bitexact', '-f', 'wav', 'pipe:1']
     return opts
 
 
 class FfmpegStream(PcmStream):
     """The floating-point samples a decoder writes as WAV to its standard output: ffmpeg, run as
     cmd (a list), with ffmpeg_options(). Its error output is read in a thread, so a full stderr
-    pipe can't stop it."""
+    pipe can't stop it; with loudness, the ebur128 filter's lines in it are collected, and
+    self.loudness is a TrackLoudness after a successful close()."""
 
-    def __init__(self, cmd):
+    def __init__(self, cmd, loudness=False):
         self._cmd = cmd[0]
+        self._ebur128 = Ebur128Log() if loudness else None
+        self.loudness = None
         try:
             self._proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                           stderr=subprocess.PIPE)
@@ -286,7 +295,7 @@ class FfmpegStream(PcmStream):
             except OSError:
                 pass
         self._err = []
-        self._reader = threading.Thread(target=lambda: self._err.append(self._proc.stderr.read()))
+        self._reader = threading.Thread(target=self._read_stderr)
         self._reader.start()
         self._eof = False
         try:
@@ -315,6 +324,13 @@ class FfmpegStream(PcmStream):
         nframes = got // self._frame_size
         return numpy.frombuffer(buf, dtype='<f4', count=nframes * self.channels).reshape(nframes, self.channels)
 
+    def _read_stderr(self):
+        """Keep the lines of ffmpeg's error output that aren't the ebur128 filter's."""
+        for raw in self._proc.stderr:
+            line = raw.decode(errors='replace').rstrip('\r\n')
+            if self._ebur128 is None or not self._ebur128.add_line(line):
+                self._err.append(line)
+
     def _wait(self):
         """Close the pipe and wait for ffmpeg; killed first if its output wasn't read to the end."""
         if not self._eof:
@@ -328,7 +344,7 @@ class FfmpegStream(PcmStream):
         """What went wrong, if ffmpeg failed."""
         if self._proc.returncode == 0:
             return None
-        lines = self._err[0].decode(errors='replace').strip().splitlines() if self._err else []
+        lines = [line for line in self._err if line.strip()]
         return f'{self._cmd} could not decode it' + (f': {lines[-1]}' if lines else
                                                      f' (exit code {self._proc.returncode})')
 
@@ -341,25 +357,28 @@ class FfmpegStream(PcmStream):
         failure = self._failure()
         if failure:
             raise DecodeError(failure)
+        if self._ebur128 is not None:
+            self.loudness = self._ebur128.result()
 
     def abort(self):
         self._eof = self._eof or self._proc.poll() is not None
         self._wait()
 
 
-def open_stream(file_name, start=None, end=None):
+def open_stream(file_name, start=None, end=None, loudness=False):
     """A PcmStream of the file, or of the part from start to end (seconds). WAV files are read
     directly, unless they hold samples only ffmpeg reads (RF64, ADPCM, ...); every other file
-    is decoded by ffmpeg. Raises DecodeError."""
+    is decoded by ffmpeg. With loudness every file goes through ffmpeg, which measures it on the
+    way: the stream's loudness (a TrackLoudness) after it closed. Raises DecodeError."""
     file_name = pathlib.Path(file_name)
-    if file_name.suffix.lower() == '.wav':
+    if file_name.suffix.lower() == '.wav' and not loudness:
         try:
             return WavFileStream(file_name, start, end)
         except WavUnsupported:
             pass
         except (OSError, WavFormatError) as exc:
             raise DecodeError(f'cannot read the WAV file: {exc}') from None
-    return FfmpegStream([get_ffmpeg_cmd()] + ffmpeg_options(file_name, start, end))
+    return FfmpegStream([get_ffmpeg_cmd()] + ffmpeg_options(file_name, start, end, loudness), loudness)
 
 
 def read_all(stream, chunk_frames=1 << 20):

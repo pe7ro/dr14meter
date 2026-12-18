@@ -26,6 +26,34 @@ import dr14meter.table as table
 from dr14meter.database.database import dr_database_singletone
 
 
+def loudness_cells(element):
+    """The LUFS and LRA cells of a track's row."""
+    lufs, lra = element.get('lufs'), element.get('lra')
+    return [" -" if lufs is None else f" {lufs:.1f} LUFS", " -" if lra is None else f" {lra:.1f} LU"]
+
+
+def loudness_line(drm):
+    """The foot's line with the loudness of all tracks, None if it wasn't measured."""
+    if drm.album_loudness is None:
+        return None
+    lufs, lra = drm.album_loudness
+    return f" Loudness:  {lufs:.1f} LUFS, LRA {lra:.1f} LU"
+
+
+def track_title(drm, i, element):
+    """A track's title in the extended reports: "01 - Title \t [codec]" from its tags, or its
+    file name."""
+    curr_file_name = element['file_name']
+    tr_title = drm.meta_data.get_value(curr_file_name, 'title')
+    if tr_title is None:
+        return element['file_name']
+    nr = drm.meta_data.get_value(curr_file_name, 'track_nr')
+    codec = drm.meta_data.get_value(curr_file_name, 'codec')
+    if nr is None:
+        nr = i + 1
+    return f"{nr:02d} - {tr_title} \t [{codec}]"
+
+
 class WriteDr:
 
     def __init__(self):
@@ -128,6 +156,10 @@ class WriteDr:
         # (head, album_dir) = os.path.split(drm.dir_name)
 
         tm.new_table()
+        # --loudness adds two columns; without it the layout stays as it was
+        loudness = drm.loudness
+        if loudness:
+            tm.col_cnt = 7
 
         tm.new_head()
 
@@ -139,7 +171,7 @@ class WriteDr:
         tm.new_tbody()
 
         tm.append_separator_line()
-        tm.append_row([" DR", "Peak", "RMS", "Duration", "File name"], 'h')
+        tm.append_row([" DR", "Peak", "RMS"] + (["LUFS", "LRA"] if loudness else []) + ["Duration", "File name"], 'h')
         tm.append_separator_line()
 
         for element in drm.res_list:
@@ -148,6 +180,8 @@ class WriteDr:
                 row.append(f" DR{element['dr14']}")
                 row.append(f" {element['dB_peak']:.2f} dB")
                 row.append(f" {element['dB_rms']:.2f} dB")
+                if loudness:
+                    row += loudness_cells(element)
                 row.append(f" {element['duration']}")
                 row.append(f" {element['file_name']}")
                 tm.append_row(row)
@@ -159,6 +193,8 @@ class WriteDr:
 
         tm.add_title("Number of files:    " + str(len(drm.res_list)))
         tm.add_title("%s:  DR%d" % (drm.dr_label(), int(drm.dr14)))
+        if loudness_line(drm):
+            tm.add_title(loudness_line(drm).lstrip())
 
         tm.append_empty_line()
         tm.add_title(dr14.get_name_version())
@@ -181,6 +217,10 @@ class WriteDrExtended(WriteDr):
         album_dir = pathlib.Path(drm.dir_name)
 
         tm.new_table()
+        # --loudness adds two columns; without it the layout stays as it was
+        loudness = drm.loudness
+        if loudness:
+            tm.col_cnt = 7
 
         tm.new_head()
         tm.append_separator_line()
@@ -212,7 +252,7 @@ class WriteDrExtended(WriteDr):
         tm.new_tbody()
 
         tm.append_separator_line()
-        tm.append_row(["DR", "Peak", "RMS", "Duration", "Title [codec]"], 'h')
+        tm.append_row(["DR", "Peak", "RMS"] + (["LUFS", "LRA"] if loudness else []) + ["Duration", "Title [codec]"], 'h')
         tm.append_separator_line()
 
         list_bit = []
@@ -228,25 +268,13 @@ class WriteDrExtended(WriteDr):
                     f" DR{element['dr14']}",
                     f" {element['dB_peak']:.2f} dB",
                     f" {element['dB_rms']:.2f} dB",
-                    element['duration'],
                 ]
-
-                #print( "> " + element['file_name'] )
+                if loudness:
+                    row += loudness_cells(element)
+                row.append(element['duration'])
 
                 curr_file_name = element['file_name']
-
-                tr_title = drm.meta_data.get_value(curr_file_name, 'title')
-                #print( "> " + tr_title )
-                if tr_title is None:
-                    row.append(element['file_name'])
-                else:
-                    nr = drm.meta_data.get_value(curr_file_name, 'track_nr')
-                    codec = drm.meta_data.get_value(curr_file_name, 'codec')
-
-                    if nr is None:
-                        nr = i + 1
-
-                    row.append(f"{nr:02d} - {tr_title} \t [{codec}]")
+                row.append(track_title(drm, i, element))
 
                 # bitrate = drm.meta_data.get_value(curr_file_name, 'bitrate')
                 bit = drm.meta_data.get_value(curr_file_name, 'bit')
@@ -270,6 +298,8 @@ class WriteDrExtended(WriteDr):
 
         tm.add_title(" Number of files:    " + str(len(drm.res_list)))
         tm.add_title(f" {drm.dr_label()}:  DR{int(drm.dr14)}")
+        if loudness_line(drm):
+            tm.add_title(loudness_line(drm))
 
         tm.append_empty_line()
 
@@ -292,6 +322,51 @@ class WriteDrExtended(WriteDr):
         tm.append_empty_line()
         tm.add_title(dr14.get_name_version())
 
+        tm.append_closing_line()
+        tm.end_foot()
+
+        tm.end_table()
+
+        return tm.write_table()
+
+
+class WriteLoudness(WriteDr):
+    """The loudness report (-t l): each track's integrated loudness and loudness range, and
+    those of all tracks together. The DR reports are left as they are."""
+
+    def write_dr(self, drm, tm):
+        album_dir = pathlib.Path(drm.dir_name)
+
+        tm.new_table()
+        tm.col_cnt = 4
+
+        tm.new_head()
+        tm.append_separator_line()
+        album_t = drm.meta_data.get_album_title()
+        artist = drm.meta_data.get_album_artist()[0]
+        if album_t is None:
+            tm.add_title(" Analyzed folder:  " + album_dir.name)
+        else:
+            tm.add_title(" Album: " + album_t)
+            if artist is not None:
+                tm.add_title(" Artist: " + artist)
+        tm.end_head()
+
+        tm.new_tbody()
+        tm.append_separator_line()
+        tm.append_row(["LUFS", "LRA", "Duration", "Title [codec]"], 'h')
+        tm.append_separator_line()
+        for i, element in enumerate(drm.res_list):
+            if element['dr14'] > dr14.min_dr():
+                tm.append_row(loudness_cells(element) + [element['duration'], track_title(drm, i, element)])
+        tm.end_tbody()
+
+        tm.new_foot()
+        tm.append_separator_line()
+        tm.add_title(" Number of files:    " + str(len(drm.res_list)))
+        tm.add_title(loudness_line(drm) or " Loudness:  -")
+        tm.append_empty_line()
+        tm.add_title(dr14.get_name_version())
         tm.append_closing_line()
         tm.end_foot()
 

@@ -24,11 +24,12 @@ from dr14meter.compute_dr14 import DrMeasure, round_dr, to_float
 from dr14meter.audio_file_reader import DecodeError, open_stream
 from dr14meter.audio_track import AudioTrack, StructDuration
 from dr14meter.read_metadata import RetrieveMetadata, has_video_stream
-from dr14meter.write_dr import WriteDr, WriteDrExtended
+from dr14meter.write_dr import WriteDr, WriteDrExtended, WriteLoudness
 from dr14meter.audio_math import Sha1Frames
 from dr14meter.cue_sheet import CueSheet, CueParseError
 from dr14meter.dr14_config import get_collection_dir
 from dr14meter.dr14_global import min_dr
+from dr14meter.loudness import album_loudness
 from dr14meter.out_messages import captured_msgs, print_err, print_msg, print_out, flush_msg
 
 
@@ -50,7 +51,7 @@ def in_collection_dir(folder, coll_dir):
 
 class DynamicRangeMeter:
 
-    def __init__(self, weight_album=False, weight_channels=False, include_video=False):
+    def __init__(self, weight_album=False, weight_channels=False, include_video=False, loudness=False):
         self.res_list = []
         self.dir_name = ''
         self.dr14 = 0
@@ -62,6 +63,9 @@ class DynamicRangeMeter:
         self.include_video = include_video
         # True when a weighting changed something, so the reports don't call the value official
         self.weighted = False
+        # measure the loudness (LUFS, LRA) too; the album's is set by compute_album_dr()
+        self.loudness = loudness
+        self.album_loudness = None
         self.meta_data = RetrieveMetadata()
         self.__write_to_local_db = False
         self.coll_dir = get_collection_dir()
@@ -71,7 +75,7 @@ class DynamicRangeMeter:
 
     def scan_file(self, file_name):
         file_name = pathlib.Path(file_name)
-        res = run_mp(file_name, weight_channels=self.weight_channels)
+        res = run_mp(file_name, weight_channels=self.weight_channels, loudness=self.loudness)
         if not res['fail']:
             self.dr14 = self.dr14 + res['dr14']
             self.res_list.append(res)
@@ -88,6 +92,8 @@ class DynamicRangeMeter:
         counted = [d for d in self.res_list if d['dr14'] > min_dr()]
         self.weighted = ((self.weight_album and len(counted) > 1)
                          or (self.weight_channels and any(d['channels'] > 2 for d in counted)))
+        loudness = [d['loudness'] for d in counted if d.get('loudness') is not None]
+        self.album_loudness = album_loudness(loudness) if loudness else None
         if not counted:
             self.dr14 = 0
             return 0
@@ -106,9 +112,15 @@ class DynamicRangeMeter:
         if self.__write_to_local_db and in_collection_dir(self.dir_name, self.coll_dir):
             wr.write_to_local_dr_database(self)
 
-    def fwrite_dr(self, file_name, tm, ext_table=False, std_out=False, append=False, dr_database=True):
+    def fwrite_dr(self, file_name, tm, ext_table=False, std_out=False, append=False, dr_database=True,
+                  loudness_report=False):
+        """Write the DR report, or with loudness_report the loudness report, as the table tm
+        into file_name or to the standard output; False if the file could not be written."""
 
-        wr = WriteDrExtended() if ext_table else WriteDr()
+        if loudness_report:
+            wr = WriteLoudness()
+        else:
+            wr = WriteDrExtended() if ext_table else WriteDr()
         wr.set_loudness_war_db_compatible(dr_database)
 
         self.table_txt = wr.write_dr(self, tm)
@@ -189,7 +201,7 @@ class DynamicRangeMeter:
             print_msg(f"{path.name}: skipped, it has a video stream (--include_video measures it)")
             flush_msg()
             return {'file_name': path.name, 'fail': True, 'skipped': True, 'probe': probe}
-        res = run_mp(path, weight_channels=self.weight_channels)
+        res = run_mp(path, weight_channels=self.weight_channels, loudness=self.loudness)
         res['probe'] = probe
         return res
 
@@ -215,7 +227,8 @@ class DynamicRangeMeter:
             virtual_name = f"{tr['track_nr']:02d} - {tr['title'] or audio_path.stem}"
             jobs.append((audio_path, start, end, virtual_name))
 
-        futures = [pool.submit(with_captured_msgs, run_mp_cue, j, weight_channels=self.weight_channels)
+        futures = [pool.submit(with_captured_msgs, run_mp_cue, j, weight_channels=self.weight_channels,
+                               loudness=self.loudness)
                    for j in jobs]
 
         def finish():
@@ -264,16 +277,17 @@ def with_captured_msgs(fn, *args, **kwargs):
         return fn(*args, **kwargs), lines
 
 
-def measure_track(file_name, start=None, end=None, weight_channels=False):
+def measure_track(file_name, start=None, end=None, weight_channels=False, loudness=False):
     """Decode the file, or its part from start to end (seconds), and measure it block by block,
     without holding the whole track: the result's fields, or None if it can't be decoded (the
-    reason printed with print_msg)."""
+    reason printed with print_msg). With loudness, ffmpeg measures the loudness on the way:
+    'lufs' and 'lra' (None if ffmpeg gave none) and 'loudness', a TrackLoudness."""
     file_name = pathlib.Path(file_name)
     if file_name.suffix.lower() not in AudioTrack.FORMATS:
         return None
     hash_frames = Sha1Frames()
     try:
-        with open_stream(file_name, start, end) as stream:
+        with open_stream(file_name, start, end, loudness) as stream:
             measure = DrMeasure(stream.channels, stream.rate)
             while True:
                 y = to_float(stream.read(measure.block_samples), stream.scale)
@@ -289,7 +303,7 @@ def measure_track(file_name, start=None, end=None, weight_channels=False):
     dr, dB_peak, dB_rms = measure.result(weight_channels)
     duration = StructDuration()
     duration.set_samples(measure.n, stream.rate)
-    return {
+    res = {
         'dr14': round_dr(dr),
         'dr_unrounded': dr,
         'dB_peak': dB_peak,
@@ -300,10 +314,15 @@ def measure_track(file_name, start=None, end=None, weight_channels=False):
         'sha1': hash_frames.hexdigest(AudioTrack.ext_code(file_name)),
         'fail': False,
     }
+    if loudness:
+        res['loudness'] = stream.loudness
+        res['lufs'] = stream.loudness.integrated
+        res['lra'] = stream.loudness.lra
+    return res
 
 
-def run_mp(full_file: pathlib.Path, weight_channels=False):
-    res = measure_track(full_file, weight_channels=weight_channels)
+def run_mp(full_file: pathlib.Path, weight_channels=False, loudness=False):
+    res = measure_track(full_file, weight_channels=weight_channels, loudness=loudness)
     if res is None:
         print_msg(f"- fail - {full_file}")
         return {
@@ -316,12 +335,12 @@ def run_mp(full_file: pathlib.Path, weight_channels=False):
     return {'file_name': full_file.name, 'path': str(full_file), **res}
 
 
-def run_mp_cue(job, weight_channels=False):
+def run_mp_cue(job, weight_channels=False, loudness=False):
     full_file, start, end, virtual_name = job
 
     # printed by the caller, once all tracks are back, so the console
     # output can stay in track order instead of thread-completion order
-    res = measure_track(full_file, start, end, weight_channels)
+    res = measure_track(full_file, start, end, weight_channels, loudness)
     if res is None:
         return {
             'file_name': f"{virtual_name} [{full_file.name} {start}-{end}]",
