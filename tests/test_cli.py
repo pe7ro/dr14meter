@@ -161,10 +161,24 @@ def test_recursive_scan_keeps_each_folders_output_together(tmp_path):
 def test_config_folder_is_made_with_its_parents(tmp_path, monkeypatch, wav_album):
     config_home = tmp_path / 'not' / 'there' / 'yet'
     monkeypatch.setenv('XDG_CONFIG_HOME', str(config_home))
+    # matplotlib would make its own folder there first, parents included
+    monkeypatch.setenv('MPLCONFIGDIR', str(tmp_path / 'matplotlib'))
     r = run_cli('-n', wav_album)
     assert r.returncode == 0, r.stderr
     assert (config_home / 'dr14meter' / 'dr14.cfg').is_file()
 
+
+
+def test_default_config_folder_is_made_in_the_home_folder(tmp_path, monkeypatch, wav_album):
+    # without XDG_CONFIG_HOME: ~/.config/dr14meter, which on Windows is under USERPROFILE and
+    # often doesn't exist yet
+    monkeypatch.delenv('XDG_CONFIG_HOME')
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('USERPROFILE', str(tmp_path))
+    monkeypatch.setenv('MPLCONFIGDIR', str(tmp_path / 'matplotlib'))
+    r = run_cli('-n', wav_album)
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / '.config' / 'dr14meter' / 'dr14.cfg').is_file()
 
 def test_compress_writes_into_the_temp_folder_without_ffprobe(tmp_path, monkeypatch, wav_album):
     # a WAV file is read without ffmpeg; ffprobe would only give the title
