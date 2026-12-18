@@ -79,7 +79,6 @@ class Table:
             return '\n\r'
         else:
             return '\n'
-
     def add_formatter(self, _type, formatter):
         self.__formatter[_type] = formatter
 
@@ -459,10 +458,9 @@ class ExtendedTextTable (Table):
         Table.set_col_cnt(self, col_cnt)
 
         if len(self._cols_sz) < col_cnt:
-            self._cols_sz = self.col_sz[:col_cnt]
+            self._cols_sz += [0] * (col_cnt - len(self._cols_sz))
         elif len(self._cols_sz) > col_cnt:
-            for n in range(len(self._cols_sz), col_cnt):
-                self._cols_sz.append(0)
+            self._cols_sz = self._cols_sz[:col_cnt]
 
     col_cnt = property(get_col_cnt, set_col_cnt)
 
@@ -479,7 +477,8 @@ class ExtendedTextTable (Table):
                 if len(c) > self._cols_sz[i]:
                     self._cols_sz[i] = len(c)
         elif r.is_title:
-            d = self._eval_row_len() - len(r.row[0])
+            # widen the columns until the separator lines are as long as the title line
+            d = len(r.row[0]) + 2 - self._eval_row_len()
             if d > 0:
                 c = 0
                 while d > 0:
