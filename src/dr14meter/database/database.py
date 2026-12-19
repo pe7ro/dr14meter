@@ -210,6 +210,12 @@ class dr_database:
 
             self._insert_session = False
 
+    def abort_insert_session(self):
+        """Close the insert session without writing, after a failed insert or commit, so that
+        the next folder can open one."""
+        with lock_db:
+            self._insert_session = False
+
     def insert_track(self, track_sha1, title,
                      dr, rms, peak, duration,
                      codec, bit, bitrate, sampling_rate,

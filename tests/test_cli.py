@@ -72,7 +72,7 @@ def test_report_write_failure(tmp_path, wav_album, quiet):
     assert r.returncode == 1, r.stderr
     # --quiet silences messages, not this error
     assert f'Could not write the report {report}' in r.stderr
-    assert 'Some reports could not be written' in r.stderr
+    assert 'Some results could not be written' in r.stderr
     assert 'Success!' not in r.stderr
     assert (album / 'dr14_bbcode.txt').is_file()
     if not quiet:

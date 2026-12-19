@@ -3,6 +3,16 @@
 Notable changes in each release. Versions up to 1.0.16 were released as
 [dr14_t.meter](https://github.com/simon-r/dr14_t.meter) by Simone Riva.
 
+## Unreleased
+
+- With the local database on, a cue sheet whose `REM DATE` is a full date (`2003-05-12`)
+  stopped the whole scan with a traceback, before that folder's reports. The database now
+  stores its year, as it does for audio files' date tags.
+- A folder whose results can't be written to the local database no longer stops the scan: the
+  error names the folder and the database, the reports are written, the scan goes on, and the
+  run exits with 1. The closing message says "Some results could not be written" (it said
+  "reports").
+
 ## 1.4.0 — 2026-12-18
 
 Values change in this version: the DR of most lossy files of loud masters goes up, and files

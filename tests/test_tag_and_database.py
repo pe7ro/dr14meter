@@ -66,9 +66,8 @@ def test_tag_files_list(tmp_path, wav_album):
     assert dr_tag(a / 'x.wav') == str(TRACKS[0][2]) and dr_tag(b / 'y.wav') == str(TRACKS[1][2])
 
 
-@requires_ffmpeg
-def test_local_database(tmp_path, monkeypatch, wav_album):
-    # the tracks' tags come from ffprobe
+def local_db(tmp_path, monkeypatch):
+    """A new local database, switched on, in a config of its own; its path."""
     config = tmp_path / 'config' / 'dr14meter'
     config.mkdir(parents=True)
     monkeypatch.setenv('XDG_CONFIG_HOME', str(config.parent))
@@ -77,6 +76,13 @@ def test_local_database(tmp_path, monkeypatch, wav_album):
     from dr14meter.database.database_utils import enable_database
     enable_database(prompt=False)
     assert db.is_file()
+    return db
+
+
+@requires_ffmpeg
+def test_local_database(tmp_path, monkeypatch, wav_album):
+    # the tracks' tags come from ffprobe
+    db = local_db(tmp_path, monkeypatch)
 
     # tagged: the queries list only tracks with an artist
     album = tmp_path / 'album'
@@ -95,6 +101,42 @@ def test_local_database(tmp_path, monkeypatch, wav_album):
     for title, _, dr in TRACKS:
         assert any(line.split()[:1] == [str(dr)] and title in line for line in r.stdout.splitlines()), title
     assert f'DR{ALBUM_DR}' in (album / f'dr14-DR{ALBUM_DR}.txt').read_text()
+
+
+@requires_ffmpeg
+def test_local_database_cue_full_date(tmp_path, monkeypatch, wav_image):
+    # a full date in REM DATE stopped the whole scan with a traceback; the year is stored
+    db = local_db(tmp_path, monkeypatch)
+    album = tmp_path / 'image'
+    shutil.copytree(wav_image, album)
+    cue = album / 'Album.cue'
+    cue.write_text(cue.read_text().replace('REM DATE 1999', 'REM DATE 1999-05-12'))
+    r = run_cli(album)
+    assert r.returncode == 0, r.stderr
+    assert 'Traceback' not in r.stderr
+    with sqlite3.connect(db) as conn:
+        dates = [d for d, in conn.execute('select Date.Date from Date_Track join Date on Date.Id = Date_Track.IdDate')]
+    assert dates == [1999] * len(TRACKS)
+
+
+def test_local_database_write_failure(tmp_path, monkeypatch, wav_album):
+    # a failed write is reported and the scan goes on: the next folder is measured, written
+    # to the database (here failing again, not "session already opened") and reported
+    db = local_db(tmp_path, monkeypatch)
+    with sqlite3.connect(db) as conn:
+        conn.execute('drop table Track')
+    music = tmp_path / 'music'
+    for name in ('a', 'b'):
+        shutil.copytree(wav_album, music / name)
+    r = run_cli('-r', music)
+    assert r.returncode == 1, r.stderr
+    assert 'Traceback' not in r.stderr
+    for name in ('a', 'b'):
+        assert (f'Could not write the results of "{music / name}" to the local database {db}: '
+                'OperationalError: no such table: track') in r.stderr
+        assert (music / name / f'dr14-DR{ALBUM_DR}.txt').is_file()
+    assert 'Some results could not be written' in r.stderr
+    assert 'Success!' not in r.stderr
 
 
 @pytest.mark.parametrize('coll_dir', ['/', 'any', ''])

@@ -27,7 +27,8 @@ from dr14meter.read_metadata import RetrieveMetadata, has_video_stream
 from dr14meter.write_dr import WriteDr, WriteDrExtended, WriteLoudness
 from dr14meter.audio_math import Sha1Frames
 from dr14meter.cue_sheet import CueSheet, CueParseError
-from dr14meter.dr14_config import get_collection_dir
+from dr14meter.database.database import dr_database_singletone
+from dr14meter.dr14_config import get_collection_dir, get_db_path
 from dr14meter.dr14_global import min_dr
 from dr14meter.loudness import album_loudness
 from dr14meter.out_messages import captured_msgs, print_err, print_msg, print_out, flush_msg
@@ -106,11 +107,21 @@ class DynamicRangeMeter:
         return len(counted)
 
     def write_to_local_database(self):
-
-        wr = WriteDr()
-
-        if self.__write_to_local_db and in_collection_dir(self.dir_name, self.coll_dir):
-            wr.write_to_local_dr_database(self)
+        """Store the results in the local database, if it is on and the folder is in the
+        collection folder; False if that failed (the error is printed)."""
+        if not (self.__write_to_local_db and in_collection_dir(self.dir_name, self.coll_dir)):
+            return True
+        try:
+            WriteDr().write_to_local_dr_database(self)
+        except Exception as e:
+            # one folder's failed write doesn't stop the scan; the next folder needs the
+            # insert session closed
+            dr_database_singletone().get().abort_insert_session()
+            where = f'"{self.dir_name}"' if self.dir_name else 'the listed files'
+            print_err(f'Could not write the results of {where} to the local database '
+                      f'{get_db_path()}: {type(e).__name__}: {e}')
+            return False
+        return True
 
     def fwrite_dr(self, file_name, tm, ext_table=False, std_out=False, append=False, dr_database=True,
                   loudness_report=False):

@@ -253,7 +253,7 @@ def main():
 
     if success:
         if write_failed:
-            print_err("Some reports could not be written, see the errors above.")
+            print_err("Some results could not be written, see the errors above.")
         else:
             print_msg("Success!")
         print_msg(f"Elapsed time: {clock:2.2f} sec")

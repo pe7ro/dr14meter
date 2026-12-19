@@ -350,8 +350,10 @@ class RetrieveMetadata:
                 track['artist'] = performer
             if cue.genre:
                 track['genre'] = cue.genre
-            if cue.date:
-                track['date'] = cue.date
+            # the year, as from an audio file's date tag: REM DATE may be a full date
+            year = re.match(r'\s*(\d+)', cue.date or '')
+            if year:
+                track['date'] = year.group(1)
 
             self._tracks[virtual_name] = track
 

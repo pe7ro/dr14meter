@@ -164,7 +164,8 @@ def get_thread_cnt():
 
 
 def write_results(dr, options, out_dir, cur_dir):
-    """Write the report files; return False if one of them could not be written."""
+    """Write the report files and the local database; return False if one of them could not
+    be written."""
     table_format = not options.basic_table
 
     full_out_dir = os.path.join(cur_dir) if out_dir is None else out_dir
@@ -200,9 +201,7 @@ def write_results(dr, options, out_dir, cur_dir):
     }
 
     out_list = ""
-    failed = False
-
-    dr.write_to_local_database()
+    failed = not dr.write_to_local_database()
 
     for code, (file_name, table) in tables_list.items():
         if code in options.out_tables or all_tables:
