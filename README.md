@@ -1,11 +1,24 @@
-dr14meter is a command-line tool for computing the dynamic range of your music, following the procedure described by the Pleasurize Music Foundation. 
+# dr14meter
 
-It is based on [simon-r/dr14_t.meter](https://github.com/simon-r/dr14_t.meter) which has not been updated for a while now.
-The goal is to provide bugfixes and occasional updates to the tool.
+dr14meter measures the dynamic range (DR) of music from the command line: the DR value of each
+track and album, as the Pleasurize Music Foundation's DR specification defines it
+([PDF](http://www.dynamicrange.de/sites/default/files/Measuring%20DR%20ENv3.pdf),
+[web archive copy](https://web.archive.org/web/20180917133436/http://www.dynamicrange.de/sites/default/files/Measuring%20DR%20ENv3.pdf)).
+The higher the value, the more the loud and the quiet parts of the music differ; heavily
+compressed masters of the "loudness war" score low.
 
-For more info visit: <https://github.com/pe7ro/dr14meter>
+- Measures a folder, a whole library (`-r`), single files, and albums kept as one file with a
+  `.cue` sheet, in the common lossless and lossy formats (FLAC, WAV, ALAC, MP3, AAC, Opus, ...).
+- Decodes every file in 32-bit floating point at its own sample rate, so lossy and
+  high-resolution files are measured as they are, without clipping or resampling.
+- Writes a report per album (`dr14-DR<N>.txt`, and BBCode, HTML and MediaWiki tables) in the
+  usual DR log layout; on request also the EBU R128 loudness (LUFS and LRA).
+- Can write the DR into the files' tags and keep all results in a local database.
+- Results are checked against reference results on real albums before every release that
+  changes how files are decoded or measured.
 
-Installation packages available at pypi: <https://pypi.org/project/dr14meter/>
+Packages: <https://pypi.org/project/dr14meter/>. Source, issues and the wiki, which explains how
+dr14meter decodes and measures: <https://github.com/pe7ro/dr14meter>.
 
 ### Installation ###
 
@@ -91,24 +104,26 @@ To measure video files in every scan without `--include_video`, add this to the 
 include_video = yes
 ```
 
-### License ###
+### License and history ###
 
 GPL-3.0-or-later, see [LICENSE](https://github.com/pe7ro/dr14meter/blob/master/LICENSE).
-Based on [dr14_t.meter](https://github.com/simon-r/dr14_t.meter) by Simone Riva.
 
-### Introduction to DR14 T.meter ###
+dr14meter began in December 2024 as a fork of [dr14_t.meter](https://github.com/simon-r/dr14_t.meter)
+by Simone Riva: its first release, 1.1.0, followed dr14_t.meter 1.0.16, whose versions
+[CHANGELOG.md](https://github.com/pe7ro/dr14meter/blob/master/CHANGELOG.md) lists too. It has
+been developed independently since. Its main changes since dr14_t.meter 1.0.16:
 
-DR14 T.meter is a free and open source command line tool for computing the Dynamic Range of your music 
-according to the procedure used in the off-line meter released by the Pleasurize Music Foundation. 
-[Link to the procedure's definition in PDF article](http://www.dynamicrange.de/sites/default/files/Measuring%20DR%20ENv3.pdf)
-or
-[from web archive](https://web.archive.org/web/20180917133436/http://www.dynamicrange.de/sites/default/files/Measuring%20DR%20ENv3.pdf)
-
-This tool is very useful to measure how is loud your music and for understanding that a good quality album 
-always has also a good dynamic, and it's also useful for understanding the effects of the so called loudness war.
-
-Dr14 t.meter is released under the terms of the  GNU GPLv3 license and  is intended for the Linux users 
-that can not use the Windows application released by the Pleasurize Music Foundation or the plugin for Foobar2000.
-
-It is largely tested and has always returned results identical to those of the official off-line meter.
-
+- Measuring: every file is decoded in 32-bit floating point at its own sample rate, so lossy
+  files of loud masters no longer read low and files at other rates are no longer resampled;
+  the album DR is the mean of the tracks' unrounded values, and a value of exactly .5 rounds
+  up.
+- Albums kept as one file with a `.cue` sheet are measured per track; more formats (AIFF, W64,
+  TTA, TAK, AAC, Musepack, ...), and floating-point and RF64 WAV files.
+- Loudness after EBU R128 (LUFS, LRA) on request, a configurable report file name, `--skip` for
+  folders already measured, and video files left out of scans unless asked for.
+- A file or folder that fails no longer stops a recursive scan.
+- Faster and leaner: tracks are measured block by block while they are decoded, and the
+  folders of a recursive scan share one set of threads.
+- Windows support, Python 3.9 to 3.15 and numpy 2, with automated tests on Linux and Windows.
+- Its own command and package name, `dr14meter`, and its own settings folder, so it can be
+  installed beside dr14_t.meter.
