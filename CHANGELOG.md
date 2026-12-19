@@ -12,6 +12,8 @@ Notable changes in each release. Versions up to 1.0.16 were released as
   error names the folder and the database, the reports are written, the scan goes on, and the
   run exits with 1. The closing message says "Some results could not be written" (it said
   "reports").
+- On Windows, `--enable_database` wrote the database's path into `dr14.cfg` and printed it
+  with a `/` before the file name (`C:\…\db/dr14_database.db`).
 
 ## 1.4.0 — 2026-12-18
 

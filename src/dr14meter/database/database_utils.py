@@ -166,7 +166,7 @@ def enable_database(prompt=True):
         except OSError:
             pass
 
-        db_path += "/dr14_database.db"
+        db_path = os.path.join(db_path, "dr14_database.db")
 
         set_db_path(db_path)
         set_collection_dir(coll_dir)
