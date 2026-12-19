@@ -3,7 +3,7 @@
 Notable changes in each release. Versions up to 1.0.16 were released as
 [dr14_t.meter](https://github.com/simon-r/dr14_t.meter) by Simone Riva.
 
-## Unreleased
+## 1.4.1 — 2026-12-19
 
 - With the local database on, a cue sheet whose `REM DATE` is a full date (`2003-05-12`)
   stopped the whole scan with a traceback, before that folder's reports. The database now
@@ -14,6 +14,8 @@ Notable changes in each release. Versions up to 1.0.16 were released as
   "reports").
 - On Windows, `--enable_database` wrote the database's path into `dr14.cfg` and printed it
   with a `/` before the file name (`C:\…\db/dr14_database.db`).
+- The tests pass with ffmpeg 9.1. Three of them failed in their setup: its FLAC encoder refuses
+  a 1-sample block, and its AAC encoder no longer overshoots full scale on a square wave.
 
 ## 1.4.0 — 2026-12-18
 
